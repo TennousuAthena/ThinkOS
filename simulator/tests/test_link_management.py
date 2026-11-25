@@ -139,6 +139,31 @@ class Events:
 
 
 class ManagementTests(unittest.TestCase):
+    def test_control_levels_report_device_steps_and_only_publish_changes(self):
+        peer = Peer(self)
+        events = Events(peer)
+        for command, field, cases in (
+            ('media.volume', 'volume', [(55, 53), (54, 53), (3, 0), (0, 0), (10, 13),
+                                        (30, 33), (93, 93), (97, 100), (100, 100)]),
+            ('display.brightness', 'brightness', [(100, 100), (63, 65), (64, 65), (62, 60),
+                                                  (10, 20), (0, 20), (100, 100)]),
+        ):
+            for requested, reported in cases:
+                with self.subTest(command=command, requested=requested):
+                    before = peer.get('state')
+                    reply = peer.request('POST', 'commands', dict(target=command, args={'level': requested}))
+                    self.assertEqual({'ok': True}, reply)
+                    state = peer.get('state')
+                    expected = {'level': reported}
+                    if field == 'volume':
+                        expected['muted'] = reported == 0
+                    self.assertEqual(expected, state[field])
+                    changed = expected != before[field]
+                    self.assertEqual(before['rev'] + int(changed), state['rev'])
+                    if changed:
+                        event = events.through(lambda event: field in event.get('changed', {}))[-1]
+                        self.assertEqual({'type': 'patch', 'rev': state['rev'], 'changed': {field: expected}}, event)
+
     def test_queue_preserves_existing_filename_and_media_type(self):
         peer = Peer(self)
         name = "Intro: + % &#='\"*?<>| 🎵e\u0301.flac"

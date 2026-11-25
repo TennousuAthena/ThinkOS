@@ -274,9 +274,14 @@ class MediaStore:
     def command(self,target,args,client):
         device=self.device
         if target=='display.brightness':
-            level=args['level'];
-            if type(level)!=int or not 0<=level<=100:raise Fault(400,'invalid_args')
-            device.patch(brightness={'level':level})
+            level = args['level']
+            if type(level) is not int or not 0 <= level <= 100: raise Fault(400, 'invalid_args')
+            bounds = device.settings.schemas['system']['fields']['display.brightness_max']
+            step = bounds['step']
+            rounded = (level + step // 2) // step * step
+            percent = max(bounds['min'], min(bounds['max'], rounded))
+            if percent != device.state['brightness']['level']:
+                device.patch(brightness={'level': percent})
         elif target=='display.wake':
             if device.state['mode']=='sleep':raise Fault(409,'not_applicable')
             device.patch(attention='AWAKE')

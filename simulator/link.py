@@ -967,9 +967,15 @@ class Handler(BaseHTTPRequestHandler):
         if required and (type(args[required]) is not int or args[required]<0): raise Fault(400,'invalid_args')
         if target=='device.identify': return
         if target=='media.volume':
-            level=args['level']
-            if level>100: raise Fault(400,'invalid_args')
-            device.patch(volume=dict(level=level,muted=level==0)); return
+            level = args['level']
+            if level > 100: raise Fault(400, 'invalid_args')
+            max_index = 15
+            index = (level * max_index + 50) // 100
+            percent = (index * 100 + max_index // 2) // max_index
+            volume = {'level': percent, 'muted': index == 0}
+            if volume != device.state['volume']:
+                device.patch(volume=volume)
+            return
         if target in ('media.next','media.prev'):
             media['queueIndex']=(media['queueIndex']-1+(1 if target=='media.next' else -1))%3+1
             media['title']=f"模拟曲目 {media['queueIndex']}"; media['positionMs']=0
