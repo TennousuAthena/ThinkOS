@@ -24,10 +24,12 @@ class MediaPage extends StatefulWidget {
     this.devices,
     this.id, {
     super.key,
+    this.chooseUploadFiles = openFiles,
     this.chooseSaveLocation = getSaveLocation,
   });
   final Devices devices;
   final String id;
+  final Future<List<XFile>> Function() chooseUploadFiles;
   final Future<FileSaveLocation?> Function({String? suggestedName})
   chooseSaveLocation;
   @override
@@ -64,7 +66,7 @@ class _MediaPageState extends State<MediaPage> {
 
   Future<void> run(
     Future<void> Function() work, {
-    bool deletingFile = false,
+    String Function(Object) describe = problem,
   }) async {
     if (busy) return;
     setState(() => busy = true);
@@ -72,7 +74,7 @@ class _MediaPageState extends State<MediaPage> {
       await work();
     } catch (error) {
       if (mounted) {
-        setState(() => issue = problem(error, deletingFile: deletingFile));
+        setState(() => issue = describe(error));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -173,7 +175,7 @@ class _MediaPageState extends State<MediaPage> {
   }
 
   Future<void> chooseFiles() async {
-    final files = await openFiles();
+    final files = await widget.chooseUploadFiles();
     if (files.isEmpty ||
         !await confirmSize(
           (await Future.wait(files.map((file) => file.length())))
@@ -369,7 +371,7 @@ class _MediaPageState extends State<MediaPage> {
             for (final file in event.files) {
               await sendPath(file.path);
             }
-          }),
+          }, describe: uploadProblem),
         ),
         child: Column(
           children: [
@@ -442,7 +444,8 @@ class _MediaPageState extends State<MediaPage> {
                           trailing: PopupMenuButton<String>(
                             onSelected: (v) => run(
                               () => v == 'save' ? save(item) : deleteItem(item),
-                              deletingFile: v == 'delete',
+                              describe: (error) =>
+                                  problem(error, deletingFile: v == 'delete'),
                             ),
                             itemBuilder: (_) => const [
                               PopupMenuItem(value: 'save', child: Text('取回文件')),
@@ -469,12 +472,18 @@ class _MediaPageState extends State<MediaPage> {
                         spacing: 8,
                         children: [
                           FilledButton.icon(
-                            onPressed: busy ? null : () => run(chooseFiles),
+                            onPressed: busy
+                                ? null
+                                : () =>
+                                      run(chooseFiles, describe: uploadProblem),
                             icon: const Icon(Icons.upload_file),
                             label: const Text('发送文件'),
                           ),
                           OutlinedButton(
-                            onPressed: busy ? null : () => run(chooseMusic),
+                            onPressed: busy
+                                ? null
+                                : () =>
+                                      run(chooseMusic, describe: uploadProblem),
                             child: const Text('发送音乐文件夹'),
                           ),
                         ],
@@ -504,7 +513,10 @@ class _MediaPageState extends State<MediaPage> {
                           OutlinedButton(
                             onPressed: busy
                                 ? null
-                                : () => run(() => sync(false)),
+                                : () => run(
+                                    () => sync(false),
+                                    describe: uploadProblem,
+                                  ),
                             child: const Text('同步照片文件夹'),
                           ),
                           if (Platform.isAndroid ||
@@ -513,7 +525,10 @@ class _MediaPageState extends State<MediaPage> {
                             OutlinedButton(
                               onPressed: busy
                                   ? null
-                                  : () => run(() => sync(true)),
+                                  : () => run(
+                                      () => sync(true),
+                                      describe: uploadProblem,
+                                    ),
                               child: const Text('同步系统相簿'),
                             ),
                         ],
@@ -539,13 +554,8 @@ class _MediaPageState extends State<MediaPage> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      job.error != null
-                                          ? problem(
-                                              LinkProblem(
-                                                job.error!,
-                                                status: job.errorStatus,
-                                              ),
-                                            )
+                                      job.failure != null
+                                          ? uploadProblem(job.failure!)
                                           : ({
                                                   'queued': '排队中',
                                                   'sending': '发送中',

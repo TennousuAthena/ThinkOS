@@ -131,7 +131,13 @@ final class DeviceUploads extends ChangeNotifier {
           _bookmarks[job] = access['bookmark']!;
           await _persist();
         }
-        final stream = await file.open();
+        final RandomAccessFile stream;
+        try {
+          stream = await file.open();
+        } on FileSystemException {
+          if (!restore) rethrow;
+          throw const LinkProblem('source_unavailable');
+        }
         try {
           if (await stream.length() != req.size) {
             throw const LinkProblem('source_changed');
@@ -214,13 +220,18 @@ final class DeviceUploads extends ChangeNotifier {
       priority: priority,
       albumId: albumId,
     );
-    final bookmark =
-        Platform.isMacOS && !file.absolute.path.startsWith('${_support.path}/')
-        ? await _sourceAccess.invokeMethod<String>(
-            'bookmark',
-            file.absolute.path,
-          )
-        : null;
+    String? bookmark;
+    if (Platform.isMacOS &&
+        !file.absolute.path.startsWith('${_support.path}/')) {
+      try {
+        bookmark = await _sourceAccess.invokeMethod<String>(
+          'bookmark',
+          file.absolute.path,
+        );
+      } catch (_) {
+        bookmark = null;
+      }
+    }
     final job = _job(file, req, null, bookmark: bookmark);
     await _persist();
     queue.add(job);

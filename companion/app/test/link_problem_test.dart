@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thinkos_companion/devices.dart';
 import 'package:thinkos_link/thinkos_link.dart';
@@ -56,13 +58,58 @@ void main() {
       problem(const LinkProblem('future', status: 502)),
       contains('设备内部错误'),
     );
-    expect(problem(StateError('local')), isNot(contains('连接失败')));
     expect(problem(const HttpException('partial header')), contains('完整响应'));
-    for (final failure in [
-      const SocketException('offline'),
-      TimeoutException('time'),
-    ]) {
-      expect(problem(failure), contains('连接失败'));
+  });
+
+  for (final failure in [
+    const SocketException('offline'),
+    const HandshakeException(),
+    const TlsException(),
+    TimeoutException('time'),
+  ]) {
+    test('${failure.runtimeType} identifies a connection failure', () {
+      expect(problem(failure), '无法连接设备，请检查设备与局域网。');
+    });
+  }
+  test('native source access and local file reads have distinct messages', () {
+    expect(
+      problem(PlatformException(code: 'source_unavailable')),
+      '来源文件已移动或发生变化，请重新选择。',
+    );
+    for (final code in [2, 13]) {
+      expect(
+        problem(
+          FileSystemException('read', '/private/source', OSError('test', code)),
+        ),
+        '无法读取所选文件，请确认它还在原位后重新选择。',
+      );
     }
+  });
+  test('only an upload identifies an oversized file', () {
+    const failure = LinkProblem('too_large', status: 413);
+    expect(uploadProblem(failure), '文件太大，超过了设备允许的大小。');
+    expect(problem(failure), '数据超过了设备允许的大小。');
+  });
+  test('unknown errors log only their type and a safe platform code', () {
+    final log = <String?>[];
+    final previous = debugPrint;
+    debugPrint = (message, {wrapWidth}) => log.add(message);
+    addTearDown(() => debugPrint = previous);
+    for (final error in [
+      StateError('/private/source'),
+      PlatformException(
+        code: 'future_error',
+        message: '192.0.2.1',
+        details: '/private/song.flac',
+      ),
+      PlatformException(code: '/private/song.flac'),
+    ]) {
+      expect(problem(error), '操作未完成，请重试。');
+    }
+    expect(log, [
+      'ThinkOS 伙伴 StateError',
+      'ThinkOS 伙伴 PlatformException future_error',
+      'ThinkOS 伙伴 PlatformException',
+    ]);
   });
 }

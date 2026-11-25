@@ -1,8 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show HttpException, InternetAddress, Platform, SocketException;
+import 'dart:io'
+    show
+        FileSystemException,
+        HttpException,
+        InternetAddress,
+        Platform,
+        SocketException,
+        TlsException;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:nsd/nsd.dart' as nsd;
 import 'package:thinkos_link/thinkos_link.dart' hide LinkDiagnostics;
@@ -70,7 +78,9 @@ String fieldProblem(String reason) => switch (reason) {
 };
 
 bool _unreachable(Object error) =>
-    error is SocketException || error is TimeoutException;
+    error is SocketException ||
+    error is TlsException ||
+    error is TimeoutException;
 
 String? pluginRejectionReason(String? reason) => switch (reason) {
   'revoked' => '这个插件版本已被撤回。',
@@ -83,8 +93,19 @@ String? pluginRejectionReason(String? reason) => switch (reason) {
   _ => null,
 };
 
+const _sourceUnavailable = '来源文件已移动或发生变化，请重新选择。';
+
+String uploadProblem(Object error) =>
+    error is LinkProblem && error.code == 'too_large'
+    ? '文件太大，超过了设备允许的大小。'
+    : problem(error);
+
 String problem(Object error, {bool deletingFile = false}) {
-  if (_unreachable(error)) return '连接失败，请检查设备与局域网。';
+  if (_unreachable(error)) return '无法连接设备，请检查设备与局域网。';
+  if (error is PlatformException && error.code == 'source_unavailable') {
+    return _sourceUnavailable;
+  }
+  if (error is FileSystemException) return '无法读取所选文件，请确认它还在原位后重新选择。';
   if (error is HttpException) return '未收到设备的完整响应，请重试。';
   if (error is FormatException) {
     return switch (error.message) {
@@ -137,7 +158,7 @@ String problem(Object error, {bool deletingFile = false}) {
       'unsupported_type' => '设备不能播放这种文件，或扩展名与内容不符。',
       'too_large' => '数据超过了设备允许的大小。',
       'album_owned_by_other' => '这个相册由另一个伙伴管理。',
-      'source_changed' || 'source_unavailable' => '来源文件已移动或发生变化，请重新选择。',
+      'source_changed' || 'source_unavailable' => _sourceUnavailable,
       'proto_unsupported' => '协议版本不兼容，请更新伙伴。',
       'invalid_address' => '请输入局域网内的设备地址。',
       'native_pairing_required' => '首次配对请使用手机或电脑应用。',
@@ -158,6 +179,12 @@ String problem(Object error, {bool deletingFile = false}) {
       _ => '操作未完成，请重试。',
     };
   }
+  final code =
+      error is PlatformException &&
+          RegExp(r'^[A-Za-z][A-Za-z0-9_]{0,47}$').hasMatch(error.code)
+      ? ' ${error.code}'
+      : '';
+  debugPrint('ThinkOS 伙伴 ${error.runtimeType}$code');
   return '操作未完成，请重试。';
 }
 

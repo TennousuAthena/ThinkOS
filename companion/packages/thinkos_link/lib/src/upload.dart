@@ -19,8 +19,17 @@ final class LinkUpload {
   String? transferId;
   int received = 0;
   String state = 'queued';
-  String? error;
-  int? errorStatus;
+  Object? _failure;
+  Object? get failure => _failure;
+  String? get error => switch (_failure) {
+    LinkProblem(:final code) => code,
+    null => null,
+    _ => 'source_unavailable',
+  };
+  int? get errorStatus => switch (_failure) {
+    LinkProblem(:final status) => status,
+    _ => null,
+  };
   bool _cancel;
   bool get cancellationRequested => _cancel;
   final _result = Completer<LinkLibraryItem?>();
@@ -170,8 +179,7 @@ final class LinkUploadQueue {
       await changed(job);
       job._result.complete(null);
     } catch (error) {
-      job.error = error is LinkProblem ? error.code : 'source_unavailable';
-      if (error is LinkProblem) job.errorStatus = error.status;
+      job._failure = error;
       job.state = 'error';
       await changed(job);
       job._result.completeError(error);
