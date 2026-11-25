@@ -17,6 +17,18 @@ LIC-04 的源码存档由本项目的 `tools/archive_ffmpeg_source.sh` 生成，
 
 ## 运行时库与数据
 
+设备配对二维码由 ZXing Core 3.5.3 生成。Maven 坐标为 com.google.zxing:core，许可证为 Apache-2.0。它是 Java 8 字节码 JAR，不含 JNI、本机架构二进制或 Google Play 服务。二维码生成入口为 QRCodeWriter。
+
+ThinkOS 伙伴的纯 Dart 协议包使用 Dart 项目的 crypto 3.0.7（SHA-256）及其依赖 typed_data 和 collection，三者均按 BSD-3-Clause 分发。开发测试使用 BSD-3-Clause 的 Dart test。对应版本的版权声明、再分发条件与免责声明位于各包的 LICENSE 文件。
+
+ThinkOS 伙伴的 Flutter SDK、camera 0.12.2、multicast_dns 0.3.3+1 使用 BSD-3-Clause。macOS 使用系统 NWBrowser 浏览服务，并用 nsd 5.0.1 解析服务；Android、iOS 和 Windows 使用对应的 nsd 实现（MIT）。应用凭据由 flutter_secure_storage 11.2.0 保存（BSD-3-Clause）。扫码使用 zxing2 0.2.4（BSD-3-Clause），直接读取系统相机画面。各包的 LICENSE 随 Flutter 许可证清单提供。
+
+ThinkOS 伙伴的端到端测试使用 Flutter SDK 自带的 integration_test（BSD-3-Clause，The Flutter Authors），作为开发依赖。
+
+ThinkOS 伙伴使用 Flutter 的 file_selector 1.1.0（BSD-3-Clause）选择文件和目录，desktop_drop 0.8.0（Apache-2.0）接收桌面拖放，photo_manager 3.12.0（Apache-2.0）读取用户授权的相簿，image 4.10.1（MIT）生成 JPEG。各包版权声明和许可原文随 Flutter 许可证清单分发。
+
+ThinkOS 伙伴网页入口内置 Noto Sans SC 的字体子集，覆盖该页面的中英文。字体按 SIL Open Font License 1.1 分发，随包授权文本在 `companion/app/fonts/OFL.txt`。CanvasKit 的默认 Roboto 使用 Flutter SDK 自带字体，Apache-2.0 授权随包保存在 `companion/app/fonts/Roboto-LICENSE.txt`。
+
 | 内容 | 许可证 | 说明 |
 |---|---|---|
 | Lua 5.4.9 | MIT | `android/app/src/main/cpp/lua/`，声明在 `lua.h` 末尾；`lstrlib.c` 改过，见 `android/app/src/main/cpp/PATCHES.md` |

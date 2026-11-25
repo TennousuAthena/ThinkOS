@@ -83,6 +83,8 @@ ThinkOS 是运行在 ThinkSmart View 上的 **Kiosk 主应用（设备外壳）*
 | [docs/45-modes.md](docs/45-modes.md) | 模式：白天、红移、睡眠，以及怎么切换 |
 | [docs/46-bluetooth-speaker.md](docs/46-bluetooth-speaker.md) | 蓝牙音箱：手机连上设备，用它的扬声器播放 |
 | [docs/48-responsiveness-plan.md](docs/48-responsiveness-plan.md) | 跟手性：真机延迟基线、优化计划和验收 |
+| [docs/49-companion-plan.md](docs/49-companion-plan.md) | **ThinkOS 伙伴**：Flutter 客户端直连多台设备，设置、遥控、文件传输（ADR-050） |
+| [docs/50-link-protocol.md](docs/50-link-protocol.md) | Link 协议：设备与伙伴之间的发现、配对、鉴权、状态与指令 |
 
 磁贴已接入 API 4：直角 Metro 网格、自定义底色与动态翻面，设备可离线使用。实现与实测结果见 [磁贴验收](docs/24-tiles-validation.md)。
 
@@ -96,7 +98,8 @@ API 6 让插件可以显式公开数据、指令和卡片排版：页面不写�
 
 ```
 android/  —— 设备端 OS：Lua 插件运行时 + 渲染 + 感知 + 播放，可独立运行
-server/   —— Server（Go，可选）：下发插件/配置/照片集、通知中转、管理与观测
+companion/ —— ThinkOS 伙伴（Flutter）：手机、电脑、网页，经 Link 直连设备（ADR-050）
+server/   —— Server（Go，可选，暂缓）：下发插件/配置/照片集、通知中转、管理与观测
 shared/   —— 两端共享的协议契约（schema → 生成两端数据类）
 plugins/  —— 所有功能都是插件（页面即插件）：声明式视图 + Lua，运行在设备上
 ```

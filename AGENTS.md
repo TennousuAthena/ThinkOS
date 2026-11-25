@@ -36,7 +36,7 @@
 
 **架构不变量（产品定位，要改走 ADR）：**
 
-- **设备必须能脱离 Server 独立运行**：任何设备端功能都不能把 Server 在线作为前提；Server 只负责下发与管理（ADR-015）。
+- **设备必须能脱离 Server 和 ThinkOS 伙伴独立运行**：任何设备端功能都不能把 Server 或 ThinkOS 伙伴在线作为前提（ADR-015、ADR-050）。
 - **插件只能通过 `tos.*` API 获取能力**：不要给自带插件开私有通道；Lua 沙箱不开放 `io/os/package/debug`，Lua 永远不在主线程执行（ADR-016）。
 - **不用 WebView 承载主界面**，不用 Jetpack Compose；**不在设备上跑本地大模型**；**不依赖 Google 服务**（无 GMS、无 FCM，推送走自建 WebSocket）；**不依赖 Home Assistant**（决策见 `docs/08-decisions.md`）。
 - **应用里不要加 `su`**：需要系统权限的能力由 `system/` 里模块的 root 守护进程代行（ADR-033）；全局系统钩子归 `system/`，应用和插件没有输入注入通道。
@@ -55,7 +55,8 @@
 
 ```
 android/   设备端 OS（Gradle + NDK，产物 app-debug.apk；内含 Lua 5.4 运行时）
-server/    Server 端下发与管理服务（Go，module thinkos-server，可选）
+server/    Server 端下发与管理服务（Go，module thinkos-server，可选；暂缓，ADR-050）
+companion/ ThinkOS 伙伴（Flutter）：手机、电脑、网页，经 Link 协议直连设备（ADR-050）
 shared/    契约：通讯协议 + 插件包格式（JSON Schema + 代码生成脚本）
 system/    系统层：Magisk 模块（root 守护进程等；ADR-033），应用没有模块也照常工作
 plugins/   插件源码（声明式视图 + Lua，运行在设备上）
@@ -68,7 +69,7 @@ docs/      设计文档，目录结构见 docs/03-architecture.md
 
 - Kotlin，协程做异步；不用 RxJava。UI 用 View 体系 + 自定义 View。动画用 Canvas 自绘和 View 属性动画（目前没有 Lottie 依赖；以后引入时循环动画开 `HARDWARE` 层）。
 - 包名 `moe.kiwi.thinkos`，应用名 `ThinkOS`。
-- 所有网络接口通过 `docs/05-protocol.md` 定义的 schema，不要自创格式。**改协议时**：先改 `shared/protocol/schema/`，再跑生成脚本产出两端数据类，不要手写。
+- 所有网络接口通过 `docs/50-link-protocol.md`（ThinkOS 伙伴）或 `docs/05-protocol.md`（Server，暂缓）定义的 schema，不要自创格式。**改协议时**：先改 `shared/protocol/schema/`，再跑生成脚本产出两端数据类，不要手写。
 - 插件格式与 `tos.*` API 以 `docs/06-plugins.md` 为准。
 - **更新分发与构建说明（ADR-041）**：设备的OTA/registry目录下载、验签和安装由原生`update/`与registry组件提供，Lua使用`tos.update.*`、`tos.plugins.*`，不以`tos.http`取这些安装目录或包。系统模块OTA经独立系统根验签、固定id白名单的`thinkos-updater`；正式签名与本地`tools/release.sh prepare`见`tools/OWNER-RELEASE.md`，签名私钥与口令仍不进仓库/CI/日志。此处仅说明构建和分发链路，首次持久部署、守卫、Device Owner、刷机和重启仍依上方角色与权限执行。
 

@@ -1,6 +1,6 @@
 # 21 · 相册插件：接口、实现与开发交接
 
-> 2026-10-30 续作。用户要求开发相册、完整画面平移与轮播、优先公开 ThinkOS 接口，随后明确要求实现**微软每日一图**。已纠正此前把 Bing 一并排除的范围理解：当前默认设备直连 Bing，Server 下发/管理仍暂缓。当前实现以本节、ADR-024 与 `06-plugins.md` §4.1.1 / §6.6–6.7 为准。
+> 2026-11-25 更新。gallery 出厂使用“每日一图与本地”。本地为空时显示设备直连 Bing 获取的每日图。通过 Link 同步相册后，同一个待机幻灯片自动加入本地照片。设置见 §5.2，公开接口见 `06-plugins.md` §6.6–6.7，设计见 `49-companion-plan.md` §7.5。下文保留 2026-10-30 起的开发与实测记录。
 
 ## 照片页白边修正（2026-10-31）
 
@@ -52,7 +52,7 @@
 | API 3 `image` | 本地文件、所属插件 `asset:assets/...`、HTTP(S)（network 权限）；`fit=pan/contain`、`pan`、`interval`、`pan_speed/pan_seconds/pan_direction`、`tap`、`weight` 可按 schema 使用 |
 | API 3 `carousel` | `items` 状态路径，`interval/duration`，`fade/slide/zoom/random`，`shuffle`，`caption=auto/tap/off` 与 `caption_hold`；按稳定 id 保留当前图 |
 | OS 图片管线 | LibraryAccess 最终打开授权；专用 Decode 线程；边界/文件大小检查、采样缩放、完整 EXIF 旋转与镜像、prepareToDraw；最多当前+转场两张；通用 MediaHttpClient 下载，2 个 ImageIO 线程，50MiB/512 项磁盘缓存、原子提交、相同 URL 合并、显示中 pin |
-| gallery 插件 | 默认 Bing 每日一图，可选本地/混合；Bing 清单持久化、市场映射、重试与断网保留；≤300 项且清单预算≤180KiB，首页预览、轮播页、设置 schema、11 张语言表、refresh 命令、ASLEEP 暂停新请求；全程只使用 tos.* |
+| gallery 插件 | 默认交错轮播 Bing 每日图与本地照片，也可单选来源。收到 `library("pictures")` 时重扫本地目录。Bing 清单支持持久化、市场映射、重试和离线缓存。轮播清单最多 300 项、180 KiB。首页预览、轮播页和 `refresh` 均使用公开 `tos.*` 接口，ASLEEP 暂停新请求 |
 | 生命周期与路由 | 当前页才加载和计时，邻页预览不启动轮播；离页/睡眠/Activity 停止清空位图引用，取消后不接受迟到结果；NIGHT 退出 ambient 页且不自动切入照片 |
 
 **不裁切的含义**：`pan` 等比例贴合一条边，沿溢出的轴扫过整张图，两端都会显示；OS 按速度上限自动延长这张图的停留时间。`pan=false`、`fit=contain` 或减少动画时整张缩放居中、纯色留边。没有 `cover/smart` 和 Ken Burns 永久裁边。
@@ -84,11 +84,11 @@ end
 }}}
 ```
 
-manifest 声明 `api:3`、`permissions:["library","network"]`，设置的实际定义见 `plugins/gallery/manifest.json`；不另建 SharedPreferences。所有可配置显示时间、速度和扫描节奏均来自该设置 schema。
+图片组件从 API 3 起可用。当前 gallery manifest 声明 API 14 和 `library`、`network` 权限，使用 API 14 的 `library` 事件接收相册变更。显示时间、速度与扫描节奏均由 `plugins/gallery/manifest.json` 提供。
 
 ### 微软每日一图：当前实现与真机验证
 
-- 默认 `source=bing`，另可选 `local/all`；市场默认跟随 `tos.locale().language/region/script`，不支持本地化的语言退回英文。每 6 小时刷新，历史默认 30（1–90）；首轮 `idx=0/7`，后续增量，显式 wp=false 默认跳过。
+- 出厂 `source=all`，已有 `bing` 或 `local` 设置覆盖的设备继续使用原选择。每日图市场跟随 `tos.locale().language/region/script`，未支持的语言退回英文。每 6 小时刷新，默认保留 30 条历史（1–90）。首轮取 `idx=0/7`，后续增量，默认跳过显式 `wp=false` 的项目。
 - `plugins/gallery/sources/bing.lua` 规范化 OHR 图名、时间、标题和署名；`main.lua` 仅用 tos.* 获取与保存元数据。来源或市场变化先撤销旧代际；强制刷新失败仍会重试，第二批失败也保留并持久化第一批。
 - 统一使用 `_1920x1080.jpg`，不切换为竖版裁图；OS 平移扫过完整画面。标题与版权署名分开；自动淡出/关闭字幕不隐藏 credit，预览卡片也显示完整署名。
 - OS 通用图片接口先读缓存，再下载缺失文件；单文件≤8MiB、总计≤50MiB/512 文件，校验类型和图片边界后原子提交。当前显示和解码的缓存文件不被淘汰；离页取消下载，不阻塞本地图片。未预下载所有历史图；离线只能展示已下载且尚未被系统回收的图片。
@@ -103,8 +103,8 @@ manifest 声明 `api:3`、`permissions:["library","network"]`，设置的实际�
 - **Bing 已实现并默认启用**：通过公开 `tos.http` 请求元数据，通过通用 `image/carousel` 下载和显示。Server 下发/管理、自定义 JSON 源和其它公共图源继续暂缓。
 - 默认照片位置是应用外部私有 `Pictures/`；manifest **未新增 READ_EXTERNAL_STORAGE**，没有系统权限弹窗，也不修改 Device Owner。共享目录授权留待后续。
 - 上下切相簿/来源变体与提前下载后续图片未实现；当前按需下载、磁盘 LRU 已实现；`controls/video/tos.media.*` 继续暂缓。
-- 开发送图与公开字段范围见 `06-plugins.md` §6.6；本地来源空目录显示提示。默认 Bing 首次无网且无缓存时显示稍后重试；已有清单和图片时脱网继续展示。
-- 下文 §1–11 是**实施前的来源调研与候选设计记录**。当前 Bing 使用同张 `_1920x1080` 源在横竖屏平移；历史提议的横竖两套裁图、cover/smart、API 3 顺带启用 controls/video、READ_EXTERNAL_STORAGE 和 G0–G6 全量范围不代表当前接口。
+- 开发送图与公开字段见 `06-plugins.md` §6.6。出厂来源在断网时仍可轮播本地照片和已缓存的每日图。只有本地目录和每日图缓存都为空时才需要等待 Bing。显式选 `local` 时，空目录显示提示。
+- 下文 §1–11 保留实施前的来源调研与候选设计，§5.2 的设置表已按现行 manifest 更新。当前 Bing 使用同张 `_1920x1080` 源在横竖屏平移。
 
 ### 验证方式
 
@@ -367,30 +367,32 @@ plugins/gallery/
 └── views/{slideshow.json, preview.json}
 ```
 
-### 5.2 manifest 与设置
+### 5.2 manifest 与设置（现行）
 
-- `pages`：`slideshow`（`roles: ["ambient"]`，变体见下）。`widgets`：`preview`（`opens: "slideshow"`）。`commands`：`refresh`。
-- 设置全部走 settings schema，插件只读（ADR-017）。ⓗ = `hidden`（保留、校验、可由 Server 下发，但不在设备设置页列出）：
+`slideshow` 是待机轮播页，预览卡片可打开它。设置全部来自 manifest，插件只读（ADR-017）。下表的 ⓗ 表示隐藏设置。
 
 | key | 类型 | 默认 | 范围 / 选项 | 组 |
 |---|---|---|---|---|
-| `bing` | bool | true | 启用 Bing 每日一图 | source |
+| `source` | choice | `all` | `all` 每日一图与本地、`bing` 仅每日一图、`local` 仅本地 | source |
 | `market` | choice | `auto` | auto、en-US、en-GB、zh-CN、ja-JP、de-DE、fr-FR、es-ES、pt-BR | source |
-| `local` | bool | true | 启用本地照片（目录为空则无影响） | source |
-| `local_dir` | text | 空 | ≤512；空 = 应用私有 `Pictures/`；共享路径需要读权限 | source |
-| `feed` | bool | false | 启用自定义 JSON 源 | source |
-| `feed_url` | text | 空 | ≤512；https 或私网 http | source |
+| `local_dir` | text | 空 | 最长 512，留空使用应用外部私有 `Pictures/`，递归扫描所有子相册合计最多 300 张 | source |
+| `scan_seconds` | number | 300 | 15–86400 秒，定时重扫间隔。Link 图片变更另由 `library` 事件触发重扫 | source |
 | `interval` | number | 30 | 5–3600 s，每张停留 | display |
 | `transition` | choice | `fade` | fade、slide、zoom、random | display |
-| `fit` | choice | `smart` | smart、cover、contain | display |
+| `duration` | number | 800 | 0–3000 毫秒，转场时长 | display |
 | `pan` | bool | true | Ken Burns 与长图平移 | display |
-| `shuffle` | bool | false | 关 = 新→旧 | display |
+| `pan_speed` / `pan_seconds` | number | 45 / 12 | 速度上限 1–120 dp/s，最短单程 1–120 秒 | display |
+| `pan_direction` | choice | `random` | random、forward、reverse | display |
+| `shuffle` | bool | false | 关闭时按清单顺序播放 | display |
 | `caption` | choice | `auto` | auto、tap、off | display |
-| `refresh_hours` | choice | `6` | 3、6、12、24 | data |
-| `history` | number | 30 | 1–90 天，Bing 条目保留天数 | data |
-| `wallpaper_only` ⓗ | bool | true | 跳过 `wp=false` | data |
-| `endpoint` ⓗ | text | `https://www.bing.com/HPImageArchive.aspx` | ≤512、不含 query；测试和镜像用，图片 origin 取自它 | data |
-| `retry_initial` / `retry_max` / `clock_retry` ⓗ | number | 60 / 900 / 30 s | 与天气同义 | data |
+| `caption_hold` | number | 6 | 1–60 秒，字幕停留时长 | display |
+| `refresh_hours` | choice | `6` | 3、6、12、24 小时 | source |
+| `history` | number | 30 | 保留 1–90 条每日图记录 | source |
+| `wallpaper_only` ⓗ | bool | true | 跳过 `wp=false` | source |
+| `endpoint` ⓗ | text | `https://www.bing.com/HPImageArchive.aspx` | 最长 512，无 query，图片沿用此来源 | source |
+| `retry_initial` / `retry_max` / `clock_retry` ⓗ | number | 60 / 900 / 30 秒 | 首次重试 10–300 秒、最长退避 60–3600 秒、等校时重试 10–60 秒 | source |
+
+升级时，设备或管理端已保存的来源继续生效。旧版把用户选回下层默认值 `bing` 的操作合并为空覆盖，这类设备与从未选择过来源的设备留下相同的设置数据，升级后均使用 `all`。
 
 ### 5.3 视图（草案）
 
