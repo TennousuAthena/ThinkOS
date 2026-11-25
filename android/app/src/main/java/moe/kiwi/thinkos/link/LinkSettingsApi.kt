@@ -78,22 +78,40 @@ internal class LinkSettingsApi(
         if (deviceOnly(scope.id, key)) throw LinkFault(403, "device_only")
     }
 
-    private fun writeValues(scope: String, values: Map<String, Any?>, fromPlace: Boolean = false) {
+    fun writeValues(scope: String, values: Map<String, Any?>, fromPlace: Boolean = false) {
+        validateValues(scope, values, fromPlace)
+        try { store.setMany(scope, values) { guard(scope, it) } }
+        catch (error: SettingError) { throw invalid(error, values.keys.firstOrNull().orEmpty()) }
+    }
+
+    fun validateValues(scope: String, values: Map<String, Any?>, fromPlace: Boolean): Map<String, Any> {
         if (scope == SYSTEM && PLACE_NAME in values && !fromPlace) throw issue(PLACE_NAME, "format")
         val issues = mutableListOf<LinkSettingIssue>()
         for ((key, value) in values) {
             val field = store.scope(scope)!!.fields.getValue(key)
             try {
                 val normal = store.validate(scope, key, value)
-                if (!fromPlace && normal is Number && field.step != null && field.presets.none { it.toDouble() == normal.toDouble() }) {
+                if (!(fromPlace && key.removePrefix("location.") in LinkPlaces.parts) && normal is Number && field.step != null && field.presets.none { it.toDouble() == normal.toDouble() }) {
                     val ticks = (normal.toDouble() - (field.min ?: 0.0)) / field.step
                     if (abs(ticks - round(ticks)) > 0.000001) issues += LinkSettingIssue(key, "step")
                 }
             } catch (error: SettingError) { issues += invalid(error, key).fields.orEmpty() }
         }
         if (issues.isNotEmpty()) throw LinkFault(400, "invalid_settings", fields = issues)
-        try { store.setMany(scope, values) { guard(scope, it) } }
+        try { return store.validateMany(scope, values).also { guard(scope, it) } }
         catch (error: SettingError) { throw invalid(error, values.keys.firstOrNull().orEmpty()) }
+    }
+
+    fun restorePlace(input: Map<String, Any?>): Map<String, Any> {
+        val schema = store.scope(SYSTEM)!!.fields
+        val manual = JSONObject()
+        for (part in LinkPlaces.parts - "mode") {
+            val key = "location." + part
+            manual.put(part, input.getOrElse(key) { schema.getValue(key).default })
+        }
+        val values = places.select("", JSONObject().put("manual", manual)).toMutableMap()
+        if ("location.mode" in input) values["location.mode"] = store.validate(SYSTEM, "location.mode", input["location.mode"])
+        return values
     }
 
     private fun guard(scope: String, values: Map<String, Any>) {

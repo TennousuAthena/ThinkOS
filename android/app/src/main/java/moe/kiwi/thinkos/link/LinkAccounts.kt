@@ -6,7 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class LinkFault(val status: Int, val code: String, val retryAfter: Long? = null, val received: Long? = null,
-                         val rev: String? = null, val fields: List<LinkSettingIssue>? = null, val problems: List<LinkDeckProblem>? = null) : Exception(code)
+                         val rev: String? = null, val fields: List<LinkSettingIssue>? = null, val problems: List<LinkDeckProblem>? = null,
+                         val reason: String? = null, val offer: JSONObject? = null) : Exception(code)
 
 internal class LinkAccounts(
     saved: JSONObject?,

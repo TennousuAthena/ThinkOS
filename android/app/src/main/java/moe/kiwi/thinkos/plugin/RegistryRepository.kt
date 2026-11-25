@@ -203,21 +203,34 @@ internal class RegistryRepository(
         return environment.text(key)
     }
     private fun blocked(id: String, digest: String): Boolean = RegistryPolicy.objects(state.optJSONArray("blocked")).any { it.getString("id") == id && it.getString("digest") == digest }
-    private fun localized(value: JSONObject?): String {
+    private fun localized(value: JSONObject?, locale: Locale = Locale.getDefault()): String {
         if (value == null) return ""
-        return LocaleChain.candidates(Locale.getDefault()).firstNotNullOfOrNull { tag -> value.optString(tag).takeIf(String::isNotEmpty) }
+        return LocaleChain.candidates(locale).firstNotNullOfOrNull { tag -> value.optString(tag).takeIf(String::isNotEmpty) }
             ?: value.optString("en").ifEmpty { value.optString("zh-Hans") }.ifEmpty { value.keys().asSequence().firstOrNull()?.let(value::getString).orEmpty() }
     }
-    fun installed(): List<Map<String, Any?>> = records().map { value ->
+    fun confirmed(id: String): List<String> = RegistryPolicy.strings(record(id)?.optJSONArray("confirmed")).toList()
+
+    fun installed(locale: Locale = Locale.getDefault()): List<Map<String, Any?>> = records().map { value ->
         val available = offer(value.getString("id"))?.second
         val update = available != null && RegistryPolicy.compare(available.getString("version"), value.getString("version")) > 0
-        val name = offer(value.getString("id"))?.first?.let { localized(it.getJSONObject("name")) } ?: value.getString("name")
+        val name = offer(value.getString("id"))?.first?.let { localized(it.getJSONObject("name"), locale) } ?: value.getString("name")
         mapOf("id" to value.getString("id"), "name" to name, "version" to value.getString("version"), "digest" to value.getString("digest"),
             "repo" to value.getString("repo"), "commit" to value.getString("commit"), "tier" to value.getString("tier"), "auto" to value.getBoolean("auto"),
             "enabled" to value.getBoolean("enabled"), "error" to publicError(value.getString("id"), value.getString("digest"), value.optString("error")), "revoked" to revoked(value.getString("id"), value.getString("digest")),
             "update" to update, "available_version" to available?.getString("version"), "apps" to emptyList<Any>())
     }
-    suspend fun catalog(options: Map<*, *>): Map<String, Any?> = lock.withLock {
+    private fun catalogRow(p: JSONObject, release: JSONObject, locale: Locale): Map<String, Any?> {
+        val installed = record(p.getString("id"))
+        return mapOf("id" to p.getString("id"), "name" to localized(p.getJSONObject("name"), locale), "summary" to localized(p.getJSONObject("summary"), locale),
+            "author" to p.getString("author"), "repo" to p.getString("repo"), "license" to p.getString("license"), "tier" to p.getString("tier"),
+            "version" to release.getString("version"), "commit" to release.getString("commit"), "digest" to release.getString("digest"), "size" to release.getLong("size"),
+            "permissions" to RegistryPolicy.strings(release.getJSONArray("permissions")).toList(), "why" to release.getJSONObject("why").keys().asSequence().associateWith { localized(release.getJSONObject("why").getJSONObject(it), locale) },
+            "tags" to RegistryPolicy.strings(p.getJSONArray("tags")).toList(), "installed" to (installed != null),
+            "update" to (installed != null && RegistryPolicy.compare(release.getString("version"), installed.getString("version")) > 0), "revoked" to revoked(p.getString("id"), release.getString("digest")),
+            "error" to publicError(p.getString("id"), release.getString("digest"), ""))
+    }
+
+    suspend fun catalog(options: Map<*, *>, locale: Locale = Locale.getDefault()): Map<String, Any?> = lock.withLock {
         initialize()
         if (catalog == null || !revocationsReady || options["refresh"] == true) refresh()
         val query = (options["query"] as? String).orEmpty().take(128).lowercase(Locale.ROOT)
@@ -225,36 +238,33 @@ internal class RegistryRepository(
         val offset = ((options["offset"] as? Number)?.toInt() ?: 0).coerceIn(0, 256)
         val limit = ((options["limit"] as? Number)?.toInt() ?: 50).coerceIn(1, 50)
         val rows = RegistryPolicy.objects(catalog?.optJSONArray("plugins")).filter { p -> visible(p) &&
-            (query.isEmpty() || query in (p.getString("id") + " " + localized(p.getJSONObject("name")) + " " + localized(p.getJSONObject("summary"))).lowercase(Locale.ROOT)) &&
+            (query.isEmpty() || query in (p.getString("id") + " " + localized(p.getJSONObject("name"), locale) + " " + localized(p.getJSONObject("summary"), locale)).lowercase(Locale.ROOT)) &&
             (tag.isEmpty() || tag in RegistryPolicy.strings(p.getJSONArray("tags"))) }.mapNotNull { p ->
             val release = RegistryPolicy.selected(p) ?: return@mapNotNull null
-            val installed = record(p.getString("id"))
-            mapOf("id" to p.getString("id"), "name" to localized(p.getJSONObject("name")), "summary" to localized(p.getJSONObject("summary")),
-                "author" to p.getString("author"), "repo" to p.getString("repo"), "license" to p.getString("license"), "tier" to p.getString("tier"),
-                "version" to release.getString("version"), "commit" to release.getString("commit"), "digest" to release.getString("digest"), "size" to release.getLong("size"),
-                "permissions" to RegistryPolicy.strings(release.getJSONArray("permissions")).toList(), "why" to release.getJSONObject("why").keys().asSequence().associateWith { localized(release.getJSONObject("why").getJSONObject(it)) },
-                "tags" to RegistryPolicy.strings(p.getJSONArray("tags")).toList(), "installed" to (installed != null),
-                "update" to (installed != null && RegistryPolicy.compare(release.getString("version"), installed.getString("version")) > 0), "revoked" to revoked(p.getString("id"), release.getString("digest")),
-                "error" to publicError(p.getString("id"), release.getString("digest"), ""))
+            catalogRow(p, release, locale)
         }
         mapOf("items" to rows.drop(offset).take(limit), "total" to rows.size, "offset" to offset, "configured" to configured, "refreshing" to refreshing, "error" to error,
             "expired" to (catalog?.let { environment.wallTimeMillis() > it.getLong("expires") } ?: false))
     }
-    suspend fun mutate(action: String, id: String, automatic: Boolean = false): Boolean = lock.withLock {
+    class RemoteInstall(val locale: Locale, val admit: (Map<String, Any?>, Boolean) -> Unit)
+
+    suspend fun mutate(action: String, id: String, automatic: Boolean = false, remote: RemoteInstall? = null, registryOnly: Boolean = false): Boolean = lock.withLock {
         initialize(); check(!corrupt) { "state-corrupt" }
         require(id.matches(Regex("[a-z][a-z0-9-]{0,63}")))
         when (action) {
             "open" -> host.open(id)
             "uninstall" -> {
+                if (registryOnly && record(id) == null) return@withLock false
                 health.remove(id)?.cancel(); deferred.remove(id)
                 replace(id, null); host.remove(id); true
             }
-            "install", "update" -> install(id, automatic)
+            "install", "update" -> install(id, automatic, remote)
             else -> error("unknown-action")
         }
     }
-    private suspend fun install(id: String, automatic: Boolean): Boolean {
-        if (catalog == null || !revocationsReady) refresh()
+    private suspend fun install(id: String, automatic: Boolean, remote: RemoteInstall? = null): Boolean {
+        if (remote != null || catalog == null || !revocationsReady) refresh()
+        if (remote != null) check(configured && error == null && catalog?.let { environment.wallTimeMillis() <= it.getLong("expires") } == true) { "catalog-unavailable" }
         check(revocationsReady) { "catalog-unavailable" }
         val (plugin, release) = offer(id) ?: error("plugin-unavailable")
         val old = record(id)
@@ -266,7 +276,10 @@ internal class RegistryRepository(
         val requested = RegistryPolicy.strings(release.getJSONArray("permissions"))
         val confirmed = old?.let { RegistryPolicy.strings(it.getJSONArray("confirmed")) }.orEmpty()
         val permissionIncrease = !confirmed.containsAll(requested) || old == null || old.getString("repo") != plugin.getString("repo")
-        if (permissionIncrease) {
+        if (remote != null) {
+            check(!automatic)
+            remote.admit(catalogRow(plugin, release, remote.locale), permissionIncrease)
+        } else if (permissionIncrease) {
             require(!automatic) { "confirmation-required" }
             val why = release.getJSONObject("why")
             if (!host.consent(RegistryConsent(id, localized(plugin.getJSONObject("name")), plugin.getString("repo"), release.getString("commit"), plugin.getString("tier"), release.getLong("size"), requested.map { it to localized(why.getJSONObject(it)) }))) error("cancelled")
@@ -391,6 +404,17 @@ internal class RegistryRepository(
             runCatching { install(id, automatic = true) }
         }
     }
+    suspend fun changeAuto(id: String, enabled: Boolean): Boolean = lock.withLock {
+        initialize()
+        val current = record(id) ?: return@withLock false
+        check(!corrupt) { "state-corrupt" }
+        replace(id, copy(current).put("auto", enabled))
+        true
+    }
+
+    fun available(id: String): Boolean = configured && error == null && catalog?.let { environment.wallTimeMillis() <= it.getLong("expires") } == true &&
+        offer(id)?.let { !revoked(id, it.second.getString("digest")) } == true
+
     fun setAuto(id: String, enabled: Boolean): Boolean {
         if (record(id) == null || corrupt) return false
         scope.launch { lock.withLock { record(id)?.let { replace(id, copy(it).put("auto", enabled)) } } }

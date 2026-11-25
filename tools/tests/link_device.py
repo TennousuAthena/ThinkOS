@@ -27,6 +27,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', default=os.environ.get('ANDROID_SERIAL', 'HUA0BWUT'))
     parser.add_argument('--samples', type=Path)
+    parser.add_argument('--management', type=Path, help='Exercise owner management and merge restore on the paired reference device')
     parser.add_argument('--files', type=Path, help='Run the P2 media checks with generated fixtures in this directory')
     parser.add_argument('--throughput', action='store_true', help='Run the pre-announced P2 throughput measurement with --files')
     parser.add_argument('--repeat-song', type=Path, metavar='OUTPUT', help='Measure three interrupted uploads of the second song and matched idle periods')
@@ -152,6 +153,7 @@ def run(args, device, dart):
         from link_deck_device import DeckExercise
         deck = DeckExercise(device, args.deck_check, tree, tap, args.deck_fault)
         program = 'link_deck_device.dart'
+    if args.management: program = 'link_management_device.dart'
     if args.settings_check: program = 'link_settings_device.dart'
     if args.recover_place: program = 'link_recover_place.dart'
     lifecycle = None
@@ -165,6 +167,7 @@ def run(args, device, dart):
         measurements = TransferMeasurements(device, args.files.resolve().parent, trace_frames=bool(args.repeat_song))
         if args.throughput: program = 'link_throughput_device.dart'
     command = [dart,'--packages=.dart_tool/package_config.json',str(ROOT/'tools/tests'/program)]
+    if args.management: command.append(str(args.management.resolve()))
     if args.deck_check: command.append(str(args.deck_check.resolve()))
     if args.deck_check and args.deck_fault: command.append('fault')
     if args.settings_check: command.append(str(args.settings_check.resolve()))

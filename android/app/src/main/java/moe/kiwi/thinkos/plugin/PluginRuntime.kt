@@ -64,6 +64,7 @@ class PluginRuntime(
 ) {
     interface Callbacks {
         fun onCatalog(pages: List<PluginPage>, widgets: List<PluginWidget>)
+        fun onRegistryChanged() {}
         fun onState(pluginId: String, state: JSONObject)
         fun onFocus(pageKey: String, live: Boolean, release: Boolean, answersTap: Boolean, backFrom: String? = null)
         fun onTileAnimation(pluginId: String, name: String) {}
@@ -175,7 +176,7 @@ class PluginRuntime(
             if (closed) { if (continuation.isActive) continuation.resume(false) }
             else callbacks.onPluginConsent(value) { accepted -> if (continuation.isActive) continuation.resume(accepted) }
         } }
-        override fun changed() { event(null, "plugins") }
+        override fun changed() { event(null, "plugins"); callbacks.onRegistryChanged() }
         override fun ready() { worker.post { registryReady = true; cleanupVersions() } }
     }) }
     /** Downloaded plugins start only after the first actual frame, one at a time. */
@@ -566,6 +567,31 @@ class PluginRuntime(
             }
         }
     }
+    internal val companionRegistry get() = registry
+
+    internal suspend fun companionItems(locale: Locale): List<moe.kiwi.thinkos.link.LinkPluginItem> = withTimeout(5_000L) {
+        suspendCancellableCoroutine { reply ->
+            if (!worker.post {
+                if (reply.isActive) reply.resumeWith(runCatching {
+                    val records = registry.installed(locale).associateBy { it.getValue("id") as String }
+                    (factory.keys + active.keys + records.keys).sorted().map { id ->
+                        val record = records[id]
+                        val bundle = active[id]?.bundle ?: factory[id]
+                        val source = when { record != null -> "registry"; bundle == factory[id] -> "builtin"; else -> "local" }
+                        val title = bundle?.manifest?.optString("name", id) ?: id
+                        val name = if (title.startsWith("@")) active[id]?.strings?.format(title.removePrefix("@"), locale) ?: id else title
+                        val available = (record?.get("available_version") as? String)?.takeIf { record["update"] == true }
+                        val pages = arrayObjects(bundle?.manifest?.optJSONArray("pages")).map { id + "." + it.getString("id") }
+                        moe.kiwi.thinkos.link.LinkPluginItem(id, record?.get("name") as? String ?: name,
+                            record?.get("version") as? String ?: requireNotNull(bundle).version, source, record != null, record?.get("auto") as? Boolean,
+                            pages, if (record == null) arrayValues(bundle?.manifest?.optJSONArray("permissions")).map(Any::toString) else registry.confirmed(id),
+                            available?.let { moe.kiwi.thinkos.link.LinkPluginVersion(it) })
+                    }
+                })
+            }) reply.cancel()
+        }
+    }
+
     fun diagnostics(): List<PluginDiagnostic> = diagnosticSnapshot
     /** Debug receiver only: cumulative worker CPU, including host calls, without private plugin state. */
     fun debugCpuNanos(): Map<String, Long> = if (BuildConfig.DEBUG) diagnosticCpuNanos.mapValues { it.value.get() } else emptyMap()

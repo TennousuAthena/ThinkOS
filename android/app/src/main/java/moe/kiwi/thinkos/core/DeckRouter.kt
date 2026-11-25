@@ -135,10 +135,10 @@ class DeckRouter internal constructor(
         handler.postDelayed(settingsIdle, SETTINGS_IDLE_MILLIS)
     }
 
-    fun setPages(next: List<PluginPage>, installed: Set<Pair<String,String>> = emptySet()) {
+    fun setPages(next: List<PluginPage>) {
         pages = next
         byKey = next.associateBy { it.key }
-        layout.catalog(next, installed)
+        layout.catalog(next)
         if (next.isEmpty()) { nav.clear(); store.update { it.copy(deck = DeckState()) }; return }
         // A plugin that vanished (removed, disabled, crashed) takes its layers with it, the settings page included.
         val wasSettings = settingsOpen

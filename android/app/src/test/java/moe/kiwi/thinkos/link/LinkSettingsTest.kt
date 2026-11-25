@@ -47,6 +47,49 @@ class LinkSettingsTest {
         }
     }
 
+    @Test fun backupMergesValidScopesAndPreservesPrivateState() {
+        val temp = java.nio.file.Files.createTempDirectory("link-backup").toFile()
+        try {
+            val layout = moe.kiwi.thinkos.core.DeckLayout(File(temp, "deck.json"), LinkDeckDefaults(emptyList(), LinkDeckRoles()), { page, _ -> page.title }) {}
+            val backups = LinkBackups(store, api, layout, { false }, "test", 15, { emptyList() }, { store.scopes().mapTo(mutableSetOf()) { it.id } }, { false })
+            fun preview(raw: JSONObject) = backups.restore(raw.toString().toByteArray(), false)
+            fun apply(raw: JSONObject, plan: JSONObject) = backups.restore(JSONObject().put("planId", plan.getString("planId")).put("backup", raw).toString().toByteArray(), true)
+            val system = SettingsStore.SYSTEM
+            val location = "p4-private-location"
+            val address = "https://private-address.invalid/sentinel"
+            store.set(system,"location.name",location); store.set(system,"location.search_url",address)
+            store.set(system,"link.storage_reserve_mb",2048); store.set(system,"units.system","imperial")
+            val backup = backups.export(false)
+            val values = backup.getJSONObject("settings").getJSONObject("system")
+            assertEquals(setOf("units.system"),values.keys().asSequence().toSet())
+            assertFalse(backup.toString().contains(location)); assertFalse(backup.toString().contains(address))
+            assertFalse(LinkDiagnosticsReport.overrides(store).toString().contains(location))
+            assertEquals(location, backups.export(true).getJSONObject("settings").getJSONObject("system").getString("location.name"))
+            store.set(system,"units.system","metric")
+            val plan = preview(backup)
+            val malformedId = JSONObject().put("planId", "short").put("backup", backup)
+            assertEquals("invalid_backup", assertThrows(LinkFault::class.java) {
+                backups.restore(malformedId.toString().toByteArray(), true)
+            }.code)
+            store.set(system,"link.storage_reserve_mb",1500)
+            assertEquals("plan_changed", (runCatching { apply(backup,plan) }.exceptionOrNull() as LinkFault).code)
+            val plugin = backup.getJSONObject("settings").getJSONObject("plugins")
+            plugin.put("not-installed",JSONObject().put("unknown",true))
+            apply(backup,preview(backup)); assertEquals("imperial", store.get(system,"units.system"))
+            assertEquals(location, store.get(system,"location.name")); assertEquals(address, store.get(system,"location.search_url"))
+            values.put("units.system","metric").put("link.enabled",true)
+            val rejected = preview(backup)
+            assertEquals(2, rejected.getJSONObject("settings").getJSONArray("rejected").length())
+            apply(backup,rejected); assertEquals("imperial",store.get(system,"units.system"))
+            layout.modify("PUT", "\""+layout.revision+"\"", JSONObject(), Locale.ROOT, false)
+            backup.remove("deck"); apply(backup,preview(backup)); assertTrue(layout.configured)
+            backup.put("deck",JSONObject.NULL); apply(backup,preview(backup)); assertFalse(layout.configured)
+            for (input in listOf("{}", "{bad", "{\"format\":1,\"format\":1}", "[".repeat(24)+"]".repeat(24), " ".repeat(LinkLimits.backupBytes+1))) {
+                assertEquals("invalid_backup",(runCatching { backups.restore(input.toByteArray(),false) }.exceptionOrNull() as LinkFault).code)
+            }
+        } finally { temp.deleteRecursively() }
+    }
+
     private fun call(method: String, route: String, values: JSONObject = JSONObject(), rev: String? = null, client: LinkClient = owner): Pair<Int, JSONObject> {
         val headers = mutableMapOf("accept-language" to "de, en-US;q=0.8")
         if (rev != null) headers["if-match"] = '"' + rev + '"'

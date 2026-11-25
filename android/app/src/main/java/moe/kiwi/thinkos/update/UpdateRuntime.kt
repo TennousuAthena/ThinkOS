@@ -343,6 +343,10 @@ internal class UpdateRuntime(private val context: Context, private val settings:
         return allowed && controller.manual(action, userTapElapsed)
     }
 
+    suspend fun companion(download: Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
+        controller.companion(download) { publicStatus().let { if (download) it.can_download else it.can_check } }
+    }
+
     fun publicStatus(): UpdateStatusDocument {
         val value = UpdatePublicStatus.read(status.value, environment.value, policy.value,
             BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, java.util.Locale.getDefault(), modules?.view?.value).copy(

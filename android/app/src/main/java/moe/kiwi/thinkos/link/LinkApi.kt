@@ -19,6 +19,7 @@ internal class LinkApi(
     private val files: ((HttpRequest, String, LinkClient) -> HttpResponse)? = null,
     private val extendedCommand: ((LinkCommand, LinkClient) -> Boolean)? = null,
     private val settings: ((HttpRequest, String, LinkClient) -> HttpResponse)? = null,
+    private val management: ((HttpRequest, String) -> HttpResponse)? = null,
     private val deck: ((HttpRequest) -> HttpResponse)? = null,
 ) {
     data class Art(val revision: Long, val type: String, val bytes: ByteArray)
@@ -71,13 +72,14 @@ internal class LinkApi(
             return events.upgrade(request, key)
         }
         val group = route.substringBefore('/')
-        if (path.startsWith(PREFIX) && (group in LinkFilesApi.groups || group in LinkSettingsApi.groups || route == "deck")) {
+        if (path.startsWith(PREFIX) && (group in LinkFilesApi.groups || group in LinkSettingsApi.groups || route == "deck" || LinkManagement.handles(method, route))) {
             val client = synchronized(authority) {
                 val authorized = accounts.authorize(request.headers["authorization"])
                 version(request); owner(authorized)
                 rate(clientRates, authorized.clientId, LinkLimits.requestsPerSecond, LinkLimits.requestBurst)
                 authorized
             }
+            if (LinkManagement.handles(method, route)) return management?.invoke(request, route) ?: throw LinkFault(404, "not_found")
             if (route == "deck") return deck?.invoke(request) ?: throw LinkFault(404, "not_found")
             val handler = if (group in LinkSettingsApi.groups) settings else files
             return handler?.invoke(request, route, client) ?: throw LinkFault(404, "not_found")
@@ -136,7 +138,8 @@ internal class LinkApi(
         fun json(value: Any, status: Int = 200) = HttpResponse(status, listOf("Content-Type" to "application/json; charset=utf-8", "Cache-Control" to "no-store"), value.toString().toByteArray(Charsets.UTF_8))
         fun error(fault: LinkFault): HttpResponse {
             val version = VERSION.toLong().takeIf { fault.code == "proto_unsupported" }
-            return json(LinkFailure(LinkErrorDetail(fault.code, fault.code.replace('_', ' '), fault.retryAfter, version, version, fault.received, fault.rev, fault.fields, fault.problems)).toJson(), fault.status)
+            return json(LinkFailure(LinkErrorDetail(fault.code, fault.code.replace('_', ' '), fault.retryAfter, version, version, fault.received, fault.rev, fault.fields,
+                fault.problems?.map { LinkFailureProblem(it.key, it.reason) }, fault.reason, fault.offer)).toJson(), fault.status)
         }
     }
 }

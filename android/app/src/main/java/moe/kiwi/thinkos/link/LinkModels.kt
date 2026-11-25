@@ -30,6 +30,8 @@ internal object LinkLimits {
     const val activeTransfers = 2
     const val albumItems = 300
     const val libraryPage = 200
+    const val backupBytes = 1048576
+    const val diagnosticsBytes = 262144
 }
 
 internal data class LinkDeckRoles(
@@ -864,6 +866,22 @@ internal data class LinkDeckEvent(
     }
 }
 
+internal data class LinkFailureProblem(
+    val `key`: String? = null,
+    val `reason`: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkFailureProblem(
+            `key` = if (json.has("key")) wireString(json.get("key"), maxBytes = 128) else null,
+            `reason` = wireString(json.get("reason"), maxBytes = 128),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        if (this@LinkFailureProblem.`key` != null) put("key", this@LinkFailureProblem.`key`)
+        put("reason", this@LinkFailureProblem.`reason`)
+    }
+}
+
 internal data class LinkErrorDetail(
     val `code`: String,
     val `message`: String,
@@ -873,7 +891,9 @@ internal data class LinkErrorDetail(
     val `received`: Long? = null,
     val `rev`: String? = null,
     val `fields`: List<LinkSettingIssue>? = null,
-    val `problems`: List<LinkDeckProblem>? = null,
+    val `problems`: List<LinkFailureProblem>? = null,
+    val `reason`: String? = null,
+    val `offer`: JSONObject? = null,
 ) {
     companion object {
         fun fromJson(json: JSONObject) = LinkErrorDetail(
@@ -885,7 +905,9 @@ internal data class LinkErrorDetail(
             `received` = if (json.has("received")) wireInt(json.get("received"), 0) else null,
             `rev` = if (json.has("rev")) wireString(json.get("rev"), minimum = 1, maxBytes = 64) else null,
             `fields` = if (json.has("fields")) wireList(json.get("fields"), null) { item -> LinkSettingIssue.fromJson(wireObject(item)) } else null,
-            `problems` = if (json.has("problems")) wireList(json.get("problems"), null) { item -> LinkDeckProblem.fromJson(wireObject(item)) } else null,
+            `problems` = if (json.has("problems")) wireList(json.get("problems"), null) { item -> LinkFailureProblem.fromJson(wireObject(item)) } else null,
+            `reason` = if (json.has("reason")) wireString(json.get("reason"), maxBytes = 128) else null,
+            `offer` = if (json.has("offer")) wireObject(json.get("offer")) else null,
         )
     }
     fun toJson() = JSONObject().apply {
@@ -898,6 +920,8 @@ internal data class LinkErrorDetail(
         if (this@LinkErrorDetail.`rev` != null) put("rev", this@LinkErrorDetail.`rev`)
         if (this@LinkErrorDetail.`fields` != null) put("fields", JSONArray().apply { this@LinkErrorDetail.`fields`.forEach { item -> put(item.toJson()) } })
         if (this@LinkErrorDetail.`problems` != null) put("problems", JSONArray().apply { this@LinkErrorDetail.`problems`.forEach { item -> put(item.toJson()) } })
+        if (this@LinkErrorDetail.`reason` != null) put("reason", this@LinkErrorDetail.`reason`)
+        if (this@LinkErrorDetail.`offer` != null) put("offer", this@LinkErrorDetail.`offer`)
     }
 }
 
@@ -1366,5 +1390,472 @@ internal data class LinkAlbumEvent(
         put("type", this@LinkAlbumEvent.`type`)
         put("albumId", this@LinkAlbumEvent.`albumId`)
         put("rev", this@LinkAlbumEvent.`rev`)
+    }
+}
+
+internal data class LinkPluginConsent(
+    val `commit`: String,
+    val `permissions`: List<String>,
+    val `repo`: String,
+    val `tier`: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginConsent(
+            `commit` = wireString(json.get("commit"), maxBytes = 64),
+            `permissions` = wireList(json.get("permissions"), 64) { item -> wireString(item, maxBytes = 128) },
+            `repo` = wireString(json.get("repo"), minimum = 1, maxBytes = 256),
+            `tier` = wireString(json.get("tier"), minimum = 1, maxBytes = 40),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("commit", this@LinkPluginConsent.`commit`)
+        put("permissions", JSONArray().apply { this@LinkPluginConsent.`permissions`.forEach { item -> put(item) } })
+        put("repo", this@LinkPluginConsent.`repo`)
+        put("tier", this@LinkPluginConsent.`tier`)
+    }
+}
+
+internal data class LinkPluginInstall(
+    val `consent`: LinkPluginConsent? = null,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginInstall(
+            `consent` = if (json.has("consent")) LinkPluginConsent.fromJson(wireObject(json.get("consent"))) else null,
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        if (this@LinkPluginInstall.`consent` != null) put("consent", this@LinkPluginInstall.`consent`.toJson())
+    }
+}
+
+internal data class LinkPluginAuto(
+    val `on`: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginAuto(
+            `on` = wireBool(json.get("on")),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("on", this@LinkPluginAuto.`on`)
+    }
+}
+
+internal data class LinkPluginVersion(
+    val `version`: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginVersion(
+            `version` = wireString(json.get("version"), maxBytes = 64),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("version", this@LinkPluginVersion.`version`)
+    }
+}
+
+internal data class LinkPluginItem(
+    val `id`: String,
+    val `name`: String,
+    val `version`: String,
+    val `source`: String,
+    val `removable`: Boolean,
+    val `autoUpdate`: Boolean? = null,
+    val `pages`: List<String>,
+    val `permissions`: List<String>,
+    val `update`: LinkPluginVersion? = null,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginItem(
+            `id` = wireString(json.get("id"), pattern = "^[a-z][a-z0-9-]{0,63}\$"),
+            `name` = wireString(json.get("name"), maxBytes = 512),
+            `version` = wireString(json.get("version"), maxBytes = 64),
+            `source` = wireString(json.get("source"), allowed = setOf("builtin", "registry", "local")),
+            `removable` = wireBool(json.get("removable")),
+            `autoUpdate` = if (json.has("autoUpdate")) wireBool(json.get("autoUpdate")) else null,
+            `pages` = wireList(json.get("pages"), 256) { item -> wireString(item, maxBytes = 128) },
+            `permissions` = wireList(json.get("permissions"), 128) { item -> wireString(item, maxBytes = 128) },
+            `update` = if (json.has("update")) LinkPluginVersion.fromJson(wireObject(json.get("update"))) else null,
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("id", this@LinkPluginItem.`id`)
+        put("name", this@LinkPluginItem.`name`)
+        put("version", this@LinkPluginItem.`version`)
+        put("source", this@LinkPluginItem.`source`)
+        put("removable", this@LinkPluginItem.`removable`)
+        if (this@LinkPluginItem.`autoUpdate` != null) put("autoUpdate", this@LinkPluginItem.`autoUpdate`)
+        put("pages", JSONArray().apply { this@LinkPluginItem.`pages`.forEach { item -> put(item) } })
+        put("permissions", JSONArray().apply { this@LinkPluginItem.`permissions`.forEach { item -> put(item) } })
+        if (this@LinkPluginItem.`update` != null) put("update", this@LinkPluginItem.`update`.toJson())
+    }
+}
+
+internal data class LinkPluginList(
+    val `rev`: String,
+    val `items`: List<LinkPluginItem>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginList(
+            `rev` = wireString(json.get("rev"), maxBytes = 128),
+            `items` = wireList(json.get("items"), 512) { item -> LinkPluginItem.fromJson(wireObject(item)) },
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("rev", this@LinkPluginList.`rev`)
+        put("items", JSONArray().apply { this@LinkPluginList.`items`.forEach { item -> put(item.toJson()) } })
+    }
+}
+
+internal data class LinkPluginCatalog(
+    val `items`: List<JSONObject>,
+    val `total`: Long,
+    val `offset`: Long,
+    val `configured`: Boolean,
+    val `refreshing`: Boolean,
+    val `error`: String?,
+    val `expired`: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginCatalog(
+            `items` = wireList(json.get("items"), 50) { item -> wireObject(item) },
+            `total` = wireInt(json.get("total"), 0),
+            `offset` = wireInt(json.get("offset"), 0),
+            `configured` = wireBool(json.get("configured")),
+            `refreshing` = wireBool(json.get("refreshing")),
+            `error` = wireNullable(json.get("error")) { item -> wireString(item, maxBytes = 1024) },
+            `expired` = wireBool(json.get("expired")),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("items", JSONArray().apply { this@LinkPluginCatalog.`items`.forEach { item -> put(item) } })
+        put("total", this@LinkPluginCatalog.`total`)
+        put("offset", this@LinkPluginCatalog.`offset`)
+        put("configured", this@LinkPluginCatalog.`configured`)
+        put("refreshing", this@LinkPluginCatalog.`refreshing`)
+        put("error", this@LinkPluginCatalog.`error` ?: JSONObject.NULL)
+        put("expired", this@LinkPluginCatalog.`expired`)
+    }
+}
+
+internal data class LinkPluginProgress(
+    val `type`: String,
+    val `id`: String,
+    val `state`: String,
+    val `error`: String? = null,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginProgress(
+            `type` = wireString(json.get("type"), allowed = setOf("plugin")),
+            `id` = wireString(json.get("id"), pattern = "^[a-z][a-z0-9-]{0,63}\$"),
+            `state` = wireString(json.get("state"), allowed = setOf("installing", "installed", "failed")),
+            `error` = if (json.has("error")) wireString(json.get("error"), maxBytes = 128) else null,
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("type", this@LinkPluginProgress.`type`)
+        put("id", this@LinkPluginProgress.`id`)
+        put("state", this@LinkPluginProgress.`state`)
+        if (this@LinkPluginProgress.`error` != null) put("error", this@LinkPluginProgress.`error`)
+    }
+}
+
+internal data class LinkPluginsEvent(
+    val `type`: String,
+    val `rev`: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkPluginsEvent(
+            `type` = wireString(json.get("type"), allowed = setOf("plugins")),
+            `rev` = wireString(json.get("rev"), maxBytes = 128),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("type", this@LinkPluginsEvent.`type`)
+        put("rev", this@LinkPluginsEvent.`rev`)
+    }
+}
+
+internal data class LinkUpdateEvent(
+    val `type`: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkUpdateEvent(
+            `type` = wireString(json.get("type"), allowed = setOf("update")),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("type", this@LinkUpdateEvent.`type`)
+    }
+}
+
+internal data class LinkInstallAccepted(
+    val `state`: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkInstallAccepted(
+            `state` = wireString(json.get("state"), allowed = setOf("installing")),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("state", this@LinkInstallAccepted.`state`)
+    }
+}
+
+internal data class LinkBackupSettings(
+    val `system`: JSONObject,
+    val `plugins`: JSONObject,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkBackupSettings(
+            `system` = wireObject(json.get("system")),
+            `plugins` = wireObject(json.get("plugins")),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("system", this@LinkBackupSettings.`system`)
+        put("plugins", this@LinkBackupSettings.`plugins`)
+    }
+}
+
+internal data class LinkBackupPlugin(
+    val `id`: String,
+    val `version`: String,
+    val `repo`: String,
+    val `commit`: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkBackupPlugin(
+            `id` = wireString(json.get("id"), pattern = "^[a-z][a-z0-9-]{0,63}\$"),
+            `version` = wireString(json.get("version"), maxBytes = 64),
+            `repo` = wireString(json.get("repo"), maxBytes = 256),
+            `commit` = wireString(json.get("commit"), maxBytes = 64),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("id", this@LinkBackupPlugin.`id`)
+        put("version", this@LinkBackupPlugin.`version`)
+        put("repo", this@LinkBackupPlugin.`repo`)
+        put("commit", this@LinkBackupPlugin.`commit`)
+    }
+}
+
+internal data class LinkBackup(
+    val `format`: String,
+    val `version`: Long,
+    val `model`: String,
+    val `api`: Long,
+    val `settings`: LinkBackupSettings,
+    val `deck`: LinkDeckConfig? = null,
+    val `plugins`: List<LinkBackupPlugin>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkBackup(
+            `format` = wireString(json.get("format"), allowed = setOf("thinkos-backup")),
+            `version` = wireInt(json.get("version"), 1, 1),
+            `model` = wireString(json.get("model"), maxBytes = 128),
+            `api` = wireInt(json.get("api"), 0),
+            `settings` = LinkBackupSettings.fromJson(wireObject(json.get("settings"))),
+            `deck` = if (json.has("deck")) wireNullable(json.get("deck")) { item -> LinkDeckConfig.fromJson(wireObject(item)) } else null,
+            `plugins` = wireList(json.get("plugins"), 256) { item -> LinkBackupPlugin.fromJson(wireObject(item)) },
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("format", this@LinkBackup.`format`)
+        put("version", this@LinkBackup.`version`)
+        put("model", this@LinkBackup.`model`)
+        put("api", this@LinkBackup.`api`)
+        put("settings", this@LinkBackup.`settings`.toJson())
+        if (this@LinkBackup.`deck` != null) put("deck", this@LinkBackup.`deck`?.toJson() ?: JSONObject.NULL)
+        put("plugins", JSONArray().apply { this@LinkBackup.`plugins`.forEach { item -> put(item.toJson()) } })
+    }
+}
+
+internal data class LinkRestoreRequest(
+    val `planId`: String,
+    val `backup`: LinkBackup,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkRestoreRequest(
+            `planId` = wireString(json.get("planId"), pattern = "^[a-f0-9]{64}\$"),
+            `backup` = LinkBackup.fromJson(wireObject(json.get("backup"))),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("planId", this@LinkRestoreRequest.`planId`)
+        put("backup", this@LinkRestoreRequest.`backup`.toJson())
+    }
+}
+
+internal data class LinkSettingChange(
+    val `scope`: String,
+    val `key`: String,
+    val `from`: Any?,
+    val `to`: Any?,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkSettingChange(
+            `scope` = wireString(json.get("scope"), maxBytes = 128),
+            `key` = wireString(json.get("key"), maxBytes = 128),
+            `from` = json.get("from"),
+            `to` = json.get("to"),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("scope", this@LinkSettingChange.`scope`)
+        put("key", this@LinkSettingChange.`key`)
+        put("from", this@LinkSettingChange.`from`)
+        put("to", this@LinkSettingChange.`to`)
+    }
+}
+
+internal data class LinkRestoreRejected(
+    val `scope`: String,
+    val `key`: String,
+    val `reason`: String,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkRestoreRejected(
+            `scope` = wireString(json.get("scope"), maxBytes = 128),
+            `key` = wireString(json.get("key"), maxBytes = 128),
+            `reason` = wireString(json.get("reason"), maxBytes = 128),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("scope", this@LinkRestoreRejected.`scope`)
+        put("key", this@LinkRestoreRejected.`key`)
+        put("reason", this@LinkRestoreRejected.`reason`)
+    }
+}
+
+internal data class LinkRestoreSettings(
+    val `changes`: List<LinkSettingChange>,
+    val `rejected`: List<LinkRestoreRejected>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkRestoreSettings(
+            `changes` = wireList(json.get("changes"), 8192) { item -> LinkSettingChange.fromJson(wireObject(item)) },
+            `rejected` = wireList(json.get("rejected"), 8192) { item -> LinkRestoreRejected.fromJson(wireObject(item)) },
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("changes", JSONArray().apply { this@LinkRestoreSettings.`changes`.forEach { item -> put(item.toJson()) } })
+        put("rejected", JSONArray().apply { this@LinkRestoreSettings.`rejected`.forEach { item -> put(item.toJson()) } })
+    }
+}
+
+internal data class LinkRestoreDeck(
+    val `change`: Boolean,
+    val `problems`: List<LinkDeckProblem>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkRestoreDeck(
+            `change` = wireBool(json.get("change")),
+            `problems` = wireList(json.get("problems"), 128) { item -> LinkDeckProblem.fromJson(wireObject(item)) },
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("change", this@LinkRestoreDeck.`change`)
+        put("problems", JSONArray().apply { this@LinkRestoreDeck.`problems`.forEach { item -> put(item.toJson()) } })
+    }
+}
+
+internal data class LinkMissingPlugin(
+    val `id`: String,
+    val `version`: String,
+    val `offer`: Boolean,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkMissingPlugin(
+            `id` = wireString(json.get("id"), pattern = "^[a-z][a-z0-9-]{0,63}\$"),
+            `version` = wireString(json.get("version"), maxBytes = 64),
+            `offer` = wireBool(json.get("offer")),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("id", this@LinkMissingPlugin.`id`)
+        put("version", this@LinkMissingPlugin.`version`)
+        put("offer", this@LinkMissingPlugin.`offer`)
+    }
+}
+
+internal data class LinkRestorePlugins(
+    val `missing`: List<LinkMissingPlugin>,
+    val `installed`: List<String>,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkRestorePlugins(
+            `missing` = wireList(json.get("missing"), 256) { item -> LinkMissingPlugin.fromJson(wireObject(item)) },
+            `installed` = wireList(json.get("installed"), 256) { item -> wireString(item, pattern = "^[a-z][a-z0-9-]{0,63}\$") },
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("missing", JSONArray().apply { this@LinkRestorePlugins.`missing`.forEach { item -> put(item.toJson()) } })
+        put("installed", JSONArray().apply { this@LinkRestorePlugins.`installed`.forEach { item -> put(item) } })
+    }
+}
+
+internal data class LinkRestorePlan(
+    val `planId`: String,
+    val `settings`: LinkRestoreSettings,
+    val `deck`: LinkRestoreDeck,
+    val `plugins`: LinkRestorePlugins,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkRestorePlan(
+            `planId` = wireString(json.get("planId"), pattern = "^[a-f0-9]{64}\$"),
+            `settings` = LinkRestoreSettings.fromJson(wireObject(json.get("settings"))),
+            `deck` = LinkRestoreDeck.fromJson(wireObject(json.get("deck"))),
+            `plugins` = LinkRestorePlugins.fromJson(wireObject(json.get("plugins"))),
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("planId", this@LinkRestorePlan.`planId`)
+        put("settings", this@LinkRestorePlan.`settings`.toJson())
+        put("deck", this@LinkRestorePlan.`deck`.toJson())
+        put("plugins", this@LinkRestorePlan.`plugins`.toJson())
+    }
+}
+
+internal data class LinkDiagnostics(
+    val `generatedAt`: Long,
+    val `app`: JSONObject,
+    val `device`: JSONObject,
+    val `modules`: List<JSONObject>,
+    val `link`: JSONObject,
+    val `plugins`: List<JSONObject>,
+    val `overrides`: JSONObject,
+    val `crashes`: JSONObject,
+    val `storage`: LinkStorageSpace,
+    val `update`: JSONObject,
+    val `logs`: List<JSONObject>? = null,
+) {
+    companion object {
+        fun fromJson(json: JSONObject) = LinkDiagnostics(
+            `generatedAt` = wireInt(json.get("generatedAt"), 0),
+            `app` = wireObject(json.get("app")),
+            `device` = wireObject(json.get("device")),
+            `modules` = wireList(json.get("modules"), 32) { item -> wireObject(item) },
+            `link` = wireObject(json.get("link")),
+            `plugins` = wireList(json.get("plugins"), 512) { item -> wireObject(item) },
+            `overrides` = wireObject(json.get("overrides")),
+            `crashes` = wireObject(json.get("crashes")),
+            `storage` = LinkStorageSpace.fromJson(wireObject(json.get("storage"))),
+            `update` = wireObject(json.get("update")),
+            `logs` = if (json.has("logs")) wireList(json.get("logs"), 500) { item -> wireObject(item) } else null,
+        )
+    }
+    fun toJson() = JSONObject().apply {
+        put("generatedAt", this@LinkDiagnostics.`generatedAt`)
+        put("app", this@LinkDiagnostics.`app`)
+        put("device", this@LinkDiagnostics.`device`)
+        put("modules", JSONArray().apply { this@LinkDiagnostics.`modules`.forEach { item -> put(item) } })
+        put("link", this@LinkDiagnostics.`link`)
+        put("plugins", JSONArray().apply { this@LinkDiagnostics.`plugins`.forEach { item -> put(item) } })
+        put("overrides", this@LinkDiagnostics.`overrides`)
+        put("crashes", this@LinkDiagnostics.`crashes`)
+        put("storage", this@LinkDiagnostics.`storage`.toJson())
+        put("update", this@LinkDiagnostics.`update`)
+        if (this@LinkDiagnostics.`logs` != null) put("logs", JSONArray().apply { this@LinkDiagnostics.`logs`.forEach { item -> put(item) } })
     }
 }

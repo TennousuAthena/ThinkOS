@@ -64,6 +64,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     internal val updates = moe.kiwi.thinkos.update.UpdateRuntime(context, settings, system, store,
         { sensors.touches }, { moe.kiwi.thinkos.update.UpdateScreens(router.settingsOpen, router.onboardingOpen) }) {
         plugins.event(null, "update")
+        notifyCompanionUpdate()
     }
     /** One audio/video session for the whole OS (ADR-022); plugins reach it through `tos.media`. */
     val media: MediaEngine = MediaEngine(context, object : MediaEngine.Listener {
@@ -192,7 +193,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
             { title, body, ambient -> notifyObservers<NavigationObserver> { it.onLinkAlert(title, body, ambient) } },
             { observers.filterIsInstance<NavigationObserver>().firstNotNullOfOrNull { it.onLinkCapture() } },
             { plugins.linkCommands }, plugins::linkCommand)
-        moe.kiwi.thinkos.link.LinkHost(context, settings, system, device, deck, { store.current.safeMode }, plugins.describer, { cast.status()["miracastModule"] == true }, {
+        moe.kiwi.thinkos.link.LinkHost(context, settings, system, device, deck, { store.current.safeMode }, plugins, updates, plugins.describer, { cast.status()["miracastModule"] == true }, {
             router.settingsOpen && store.current.mode != moe.kiwi.thinkos.core.Mode.SLEEP && observerHandles<NavigationObserver> { it.onLinkPairing() }
         }, { plugins.event(null, "link") }, { root -> plugins.event(null, "library", JSONArray().put(root)) })
     }
@@ -409,7 +410,8 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
         this.pages = pages
         this.widgets = widgets
         states.keys.retainAll((pages.map { it.pluginId } + widgets.map { it.pluginId }).toSet())
-        router.setPages(pages, plugins.diagnostics().mapTo(mutableSetOf()) { it.id to it.version })
+        router.setPages(pages)
+        onRegistryChanged()
         if (!router.onboardingOpen) practice = null
         notifyObservers<RendererObserver> { it.onCatalog(pages, widgets) }
     }
@@ -484,6 +486,8 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     override fun onPluginConsent(request: moe.kiwi.thinkos.plugin.RegistryConsent, result: (Boolean) -> Unit) {
         if (!observerHandles<NavigationObserver> { it.onPluginConsent(request, result) }) result(false)
     }
+    private fun notifyCompanionUpdate() { if (linkRuntime.isInitialized()) link.updateChanged() }
+    override fun onRegistryChanged() { if (linkRuntime.isInitialized()) link.pluginsChanged() }
     override fun registryVisible(id: String): Boolean = router.currentPage?.pluginId == id
     override fun onboardingStatus(): Map<String, Any?> = mapOf("version" to moe.kiwi.thinkos.core.OnboardingPolicy.VERSION, "active" to router.onboardingOpen,
         "updater" to false, "greeting_seconds" to system.onboardingGreetingSeconds)

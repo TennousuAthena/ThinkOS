@@ -18,7 +18,6 @@ internal class DeckLayout(
     private val changed: () -> Unit,
 ) {
     data class Effective(val order: List<String>, val hidden: List<String>, val roles: LinkDeckRoles)
-    private var installed = emptySet<Pair<String, String>>()
     private var catalog = emptyMap<String, PluginPage>()
     private var available = emptyMap<String, PluginPage>()
     private var config = if (file.isFile) runCatching {
@@ -34,18 +33,15 @@ internal class DeckLayout(
 
     fun tag(safe: Boolean) = if (safe) revision + "-safe" else revision
 
-    @Synchronized fun catalog(pages: List<PluginPage>, plugins: Set<Pair<String, String>> = emptySet()) {
-        val next = pages.associateBy { it.key }
-        val different = installed != plugins || next.keys != catalog.keys || pages.any { page ->
-            val old = catalog[page.key]
-            old == null || old.roles != page.roles || old.title != page.title || old.app != page.app || old.live != page.live
+    @Synchronized fun catalog(pages: List<PluginPage>) {
+        catalog = pages.associateBy { it.key }
+        val next = catalog.filterValues(::navigable)
+        val different = next.keys.toList() != available.keys.toList() || next.any { (key, page) ->
+            val old = available[key]
+            old?.roles != page.roles || old.title != page.title || old.titleKey != page.titleKey
         }
-        installed = plugins
-        catalog = next
-        if (different) {
-            available = next.filterValues(::navigable)
-            publish()
-        }
+        available = next
+        if (different) publish()
     }
 
     private fun resolve(input: LinkDeckConfig?): Effective {
@@ -72,31 +68,38 @@ internal class DeckLayout(
         })
     }
 
+    @Synchronized fun configuration(): JSONObject? = config?.toJson()
+
+    @Synchronized fun validate(body: JSONObject): LinkDeckConfig {
+        val next = decode(body)
+        val problems = mutableListOf<LinkDeckProblem>()
+        fun checkPage(key: String, role: String? = null) {
+            val reason = when {
+                key !in catalog -> "unknown_page"
+                key !in available -> "not_navigable"
+                role != null && role !in available.getValue(key).roles -> "role_not_declared"
+                else -> return
+            }
+            problems += LinkDeckProblem(key, reason)
+        }
+        (next.order.orEmpty() + next.hidden.orEmpty()).forEach { checkPage(it) }
+        next.roles?.let { roles ->
+            roles.home?.let { checkPage(it, "home") }
+            roles.ambient?.let { checkPage(it, "ambient") }
+            roles.sleep?.let { checkPage(it, "sleep") }
+        }
+        val home = next.roles?.home ?: factory.roles.home
+        if (home != null && home in next.hidden.orEmpty()) problems += LinkDeckProblem(home, "home_hidden")
+        if (problems.isNotEmpty()) throw LinkFault(400, "invalid_deck", problems = problems.distinct())
+        return next
+    }
+
     @Synchronized fun modify(method: String, tag: String?, body: JSONObject?, locale: Locale, safe: Boolean): LinkDeckDescription {
         if (tag == null) throw LinkFault(428, "rev_required")
         val current = tag(safe)
         if (tag != "\"" + current + "\"") throw LinkFault(412, "rev_mismatch", rev = current)
         if (method == "DELETE") reset() else {
-            val next = decode(requireNotNull(body))
-            val problems = mutableListOf<LinkDeckProblem>()
-            fun checkPage(key: String, role: String? = null) {
-                val reason = when {
-                    key !in catalog -> "unknown_page"
-                    key !in available -> "not_navigable"
-                    role != null && role !in available.getValue(key).roles -> "role_not_declared"
-                    else -> return
-                }
-                problems += LinkDeckProblem(key, reason)
-            }
-            (next.order.orEmpty() + next.hidden.orEmpty()).forEach { checkPage(it) }
-            next.roles?.let { roles ->
-                roles.home?.let { checkPage(it, "home") }
-                roles.ambient?.let { checkPage(it, "ambient") }
-                roles.sleep?.let { checkPage(it, "sleep") }
-            }
-            val home = next.roles?.home ?: factory.roles.home
-            if (home != null && home in next.hidden.orEmpty()) problems += LinkDeckProblem(home, "home_hidden")
-            if (problems.isNotEmpty()) throw LinkFault(400, "invalid_deck", problems = problems.distinct())
+            val next = validate(requireNotNull(body))
             val data = next.toJson().toString().toByteArray(Charsets.UTF_8)
             val temp = File(file.parentFile, file.name + ".new")
             try {

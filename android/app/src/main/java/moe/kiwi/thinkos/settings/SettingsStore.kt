@@ -183,6 +183,28 @@ class SettingsStore(
     }
 
     /** Validate a compound edit before writing any part of it; listeners see one coherent snapshot. */
+    @Synchronized fun validateMany(scope: String, values: Map<String, Any?>): Map<String, Any> {
+        val changed = values.mapValues { (key, value) -> field(scope, key).validate(value, sources) }
+        val definition = scopes.getValue(scope)
+        for ((low, high) in definition.constraints) {
+            if (low !in changed && high !in changed) continue
+            if (definition.fields.getValue(low).type == FieldType.TIME) {
+                if ((changed[low] ?: get(scope, low)) == (changed[high] ?: get(scope, high)))
+                    throw SettingError("time_window", mapOf("key" to if (low in changed) high else low, "first" to low, "second" to high), "start and end must differ")
+                continue
+            }
+            val a = (changed[low] ?: get(scope, low)) as Number
+            val b = (changed[high] ?: get(scope, high)) as Number
+            if (a.toDouble() >= b.toDouble()) {
+                val lowChanged = low in changed
+                val other = if (lowChanged) high else low
+                throw SettingError("order", mapOf("key" to other, "below" to lowChanged, "first" to low, "second" to high),
+                    if (lowChanged) "must be below $high" else "must be above $low")
+            }
+        }
+        return changed
+    }
+
     fun setMany(scope: String, values: Map<String, Any?>, beforeWrite: ((Map<String, Any>) -> Unit)? = null): Map<String, Any> {
         if (values.isEmpty()) return emptyMap()
         if (scope == SYSTEM && SystemSettings.Keys.THEME_NIGHT in values && synchronized(this) { hasModeSettings() }) {
@@ -196,24 +218,7 @@ class SettingsStore(
         }
         val changed: Map<String, Any>
         synchronized(this) {
-            changed = values.mapValues { (key, value) -> field(scope, key).validate(value, sources) }
-            val definition = scopes.getValue(scope)
-            for ((low, high) in definition.constraints) {
-                if (low !in changed && high !in changed) continue
-                if (definition.fields.getValue(low).type == FieldType.TIME) {
-                    if ((changed[low] ?: get(scope, low)) == (changed[high] ?: get(scope, high)))
-                        throw SettingError("time_window", mapOf("key" to if (low in changed) high else low, "first" to low, "second" to high), "start and end must differ")
-                    continue
-                }
-                val a = (changed[low] ?: get(scope, low)) as Number
-                val b = (changed[high] ?: get(scope, high)) as Number
-                if (a.toDouble() >= b.toDouble()) {
-                    val lowChanged = low in changed
-                    val other = if (lowChanged) high else low
-                    throw SettingError("order", mapOf("key" to other, "below" to lowChanged, "first" to low, "second" to high),
-                        if (lowChanged) "must be below $high" else "must be above $low")
-                }
-            }
+            changed = validateMany(scope, values)
             // A public UI write may require native confirmation. Validation and
             // compound constraints finish first; refusal leaves every key unchanged.
             beforeWrite?.invoke(changed)

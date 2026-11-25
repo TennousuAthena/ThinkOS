@@ -68,7 +68,7 @@ internal class LinkDeviceRuntime(private val app: Context, private val store: St
         }
         return LinkDevice(hello.deviceId, hello.name, model, hello.apk, hello.api,
             LinkScreen(display.widthPixels.toLong(), display.heightPixels.toLong(), display.densityDpi.toLong()), modules,
-            listOf("pair.qr", "pair.sas", "events", "commands", "transfer", "library", "albums", "storage", "settings", "location", "deck"), commands + pluginCommands())
+            listOf("pair.qr", "pair.sas", "events", "commands", "transfer", "library", "albums", "storage", "settings", "location", "deck", "plugins", "update", "diagnostics", "backup"), commands + pluginCommands())
     }
 
     @Synchronized fun snapshot(connected: Int): LinkState {

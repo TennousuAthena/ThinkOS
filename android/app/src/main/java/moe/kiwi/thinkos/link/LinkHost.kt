@@ -24,6 +24,7 @@ import java.io.FileNotFoundException
 internal class LinkHost(private val app: Context, private val settings: SettingsStore,
                        private val system: SystemValues, private val device: LinkDeviceRuntime,
                        private val deck: moe.kiwi.thinkos.core.DeckLayout, private val safe: () -> Boolean,
+                       private val plugins: moe.kiwi.thinkos.plugin.PluginRuntime, private val updates: moe.kiwi.thinkos.update.UpdateRuntime,
                        private val describer: moe.kiwi.thinkos.settings.SettingsDescriber, private val miracastReady: () -> Boolean,
                        private val show: () -> Boolean, private val changed: () -> Unit,
                        private val libraryChanged: (String) -> Unit) {
@@ -49,6 +50,10 @@ internal class LinkHost(private val app: Context, private val settings: Settings
     private val files by lazy { LinkFilesApi(app, { system.linkReserveBytes }, device, libraryChanged) { event ->
         running?.events?.mediaEvent(event, accounts.clients(null).filter { it.role == "owner" }.mapTo(mutableSetOf()) { it.clientId })
     } }
+    private val pluginRevision = java.util.concurrent.atomic.AtomicLong()
+    private val installs by lazy { LinkPluginJobs(plugins.companionRegistry, {
+        !safe() && updates.environment.value.let { !it.video && !it.casting }
+    }, ::ownerEvent) }
     private val apk = LinkApk(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())
     private fun name(identity: LinkIdentity) = system.castName.ifBlank { "ThinkOS-" + identity.id.takeLast(4).uppercase(java.util.Locale.ROOT) }.linkClip(63)
 
@@ -86,9 +91,22 @@ internal class LinkHost(private val app: Context, private val settings: Settings
                 })
                 fun hello() = LinkHello(LinkApi.VERSION.toLong(), LinkApi.VERSION.toLong(), identity.id, name(identity), device.model, apk, Build.VERSION.SDK_INT.toLong(),
                     LinkPairingInfo(pairing.display() != null, listOf("qr", "sas")))
+                val management by lazy {
+                    val registry = plugins.companionRegistry
+                    LinkManagement(plugins, updates, installs, { pluginRevision.get().toString() }, { ids ->
+                        LinkBackups(settings, preferences, deck, safe, device.model, moe.kiwi.thinkos.plugin.PluginSchema.API.toLong(), {
+                            registry.installed().map { row -> LinkBackupPlugin(row.getValue("id") as String, row.getValue("version") as String,
+                                row.getValue("repo") as String, row.getValue("commit") as String) }
+                        }, { ids }, registry::available)
+                    }) { items, logs ->
+                        LinkDiagnosticsReport.make(app, settings, org.json.JSONObject().put("enabled", system.linkEnabled).put("port", running?.port ?: system.linkPort)
+                            .put("clients", accounts.clients(null).size), items, plugins.diagnostics(), files.space(), org.json.JSONObject(updates.snapshot()), logs)
+                    }
+                }
                 val api = LinkApi(accounts, pairing, events, ::hello, { device.info(hello()) }, { device.snapshot(events.connected()) },
                     { device.command(it, name(identity)) }, device::art, { worker.post { disableIfEmpty() } }, SystemClock::elapsedRealtime,
-                    files::handle, { request, client -> if (request.target == "media.queue") { files.queue(request.args); true } else device.extra(request, client.clientId) }, preferences::handle) { request ->
+                    files::handle, { request, client -> if (request.target == "media.queue") { files.queue(request.args); true } else device.extra(request, client.clientId) }, preferences::handle,
+                    { req, route -> management.handle(req, route) }) { request ->
                     val locale = LinkSettingsApi.language(request.headers["accept-language"], java.util.Locale.getDefault())
                     val value = when (request.method) {
                         "GET" -> deck.describe(locale, safe())
@@ -103,10 +121,11 @@ internal class LinkHost(private val app: Context, private val settings: Settings
                     listener = identity::listener, portAttempts = 10, requestsPerConnection = LinkLimits.requestsPerConnection,
                     bodyLimit = { method, path -> when {
                         method == "PUT" && CHUNK.matches(path) -> LinkLimits.chunkBytes
+                        method == "POST" && path in RESTORE_PATHS -> LinkLimits.backupBytes
                         method == "PATCH" && path.startsWith(LinkApi.PREFIX + "settings/") -> LinkLimits.jsonBytes
                         method in setOf("PUT", "POST") && path.startsWith(LinkApi.PREFIX) -> LinkLimits.jsonBytes
                         else -> 0
-                    } }, preflight = { method, path, headers -> if (method == "PUT" && CHUNK.matches(path)) try {
+                    } }, preflight = { method, path, headers -> if (method == "PUT" && CHUNK.matches(path) || method == "POST" && path in RESTORE_PATHS) try {
                         if (accounts.authorize(headers["authorization"]).role != "owner") throw LinkFault(403, "forbidden")
                         if (headers["x-link-proto"] != LinkApi.VERSION.toString()) throw LinkFault(400, "proto_unsupported")
                         null
@@ -121,6 +140,12 @@ internal class LinkHost(private val app: Context, private val settings: Settings
         val current = running ?: return
         discovery.set(LinkDiscovery.Info(current.identity.id, name(current.identity), current.identity.fingerprint.linkHex(), device.model, current.port))
     }
+
+    private fun ownerEvent(payload: org.json.JSONObject) {
+        running?.events?.mediaEvent(payload, accounts.clients(null).filter { it.role == "owner" }.mapTo(mutableSetOf()) { it.clientId })
+    }
+    fun updateChanged() { if (running != null) ownerEvent(LinkUpdateEvent("update").toJson()) }
+    fun pluginsChanged() { if (running != null) ownerEvent(LinkPluginsEvent("plugins", pluginRevision.incrementAndGet().toString()).toJson()) }
 
     fun deckChanged() { worker.post {
         running?.events?.mediaEvent(LinkDeckEvent("deck", deck.tag(safe())).toJson(),
@@ -167,7 +192,10 @@ internal class LinkHost(private val app: Context, private val settings: Settings
     } }
 
     fun decide(pairingId: String?, accept: Boolean) { worker.post { runCatching { running?.pairing?.decide(pairingId, accept) } } }
-    companion object { private val CHUNK = Regex("/link/v1/transfers/[a-f0-9-]{36}") }
+    companion object {
+        private val CHUNK = Regex("/link/v1/transfers/[a-f0-9-]{36}")
+        private val RESTORE_PATHS = setOf(LinkApi.PREFIX + "restore", LinkApi.PREFIX + "restore/preview")
+    }
 }
 
 internal fun linkLog(message: String) { android.util.Log.w("ThinkOS", "Link $message") }

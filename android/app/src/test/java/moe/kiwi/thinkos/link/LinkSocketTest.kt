@@ -58,6 +58,23 @@ class LinkSocketTest {
     @Test fun serviceShutdownDeliversGoingAwayBeforeClosingTcp() = expectClose(1001) { events.stop(); server.stop() }
     @Test fun revocationDeliversTheDocumentedCode() = expectClose(4001) { events.revoke("test") }
 
+    @Test fun quickPluginInstallDeliversBothProgressEventsInOrder() {
+        withEventStream(port, events.issue("owner", 1).ticket) { _, input ->
+            val states = listOf("installing", "installed")
+            for (state in states) {
+                events.mediaEvent(LinkPluginProgress("plugin", "radio", state).toJson(), setOf("owner"))
+            }
+            val received = mutableListOf<String>()
+            while (received.size < states.size) {
+                val (opcode, payload) = input.readEventFrame()
+                assertEquals(1, opcode)
+                val event = org.json.JSONObject(String(payload, Charsets.UTF_8))
+                if (event.getString("type") == "plugin") received += event.getString("state")
+            }
+            assertEquals(states, received)
+        }
+    }
+
     @Test fun partialRequestTimesOutAndNextConnectionStillWorks() {
         Socket(loopback, port).use { socket ->
             socket.soTimeout = 8000

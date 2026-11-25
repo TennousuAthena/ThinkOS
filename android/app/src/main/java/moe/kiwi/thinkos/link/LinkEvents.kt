@@ -27,8 +27,8 @@ internal class LinkEvents(private val now: () -> Long, private val state: (Int) 
     private val tickets = mutableMapOf<String, Ticket>()
     private val pending = mutableMapOf<String, Ticket>()
     private val active = mutableSetOf<Peer>()
-    private val pendingMedia = linkedMapOf<String, Pair<JSONObject, Set<String>>>()
-    private val settingsSent = mutableMapOf<String, Long>()
+    private val pendingMedia = linkedMapOf<String, ArrayDeque<Pair<JSONObject, Set<String>>>>()
+    private val nextEvent = mutableMapOf<String, Long>()
     @Volatile private var settingsTick: (() -> Unit)? = null
 
     fun trackSettings(revisions: () -> Map<String, String>, owners: () -> Set<String>) {
@@ -50,9 +50,12 @@ internal class LinkEvents(private val now: () -> Long, private val state: (Int) 
     }
     @Synchronized fun mediaEvent(payload: JSONObject, owners: Set<String>) {
         if (closed || active.none { it.id in owners }) return
-        val key = payload.getString("type") + "/" + listOf("id", "root", "albumId", "scope").firstOrNull { payload.has(it) }?.let(payload::getString).orEmpty()
+        val type = payload.getString("type")
+        val key = type + "/" + listOf("id", "root", "albumId", "scope").firstOrNull { payload.has(it) }?.let(payload::getString).orEmpty()
         if (key !in pendingMedia && pendingMedia.size >= 256) pendingMedia.remove(pendingMedia.keys.first())
-        pendingMedia[key] = payload to owners
+        val queue = pendingMedia.getOrPut(key) { ArrayDeque() }
+        if (type != "plugin") queue.clear() else if (queue.size >= 2) queue.removeFirst()
+        queue.addLast(payload to owners)
     }
     private val random = SecureRandom()
     private var closed = false
@@ -128,12 +131,18 @@ internal class LinkEvents(private val now: () -> Long, private val state: (Int) 
         settingsTick?.invoke()
         val batch = synchronized(this) {
             val stamp = now()
-            settingsSent.entries.removeAll { stamp - it.value >= 1000 }
-            val key = pendingMedia.keys.firstOrNull { it !in settingsSent }
-            if (key?.startsWith("settings/") == true) settingsSent[key] = stamp
-            listOfNotNull(key?.let(pendingMedia::remove))
+            nextEvent.entries.removeAll { stamp >= it.value }
+            val key = pendingMedia.keys.firstOrNull { it !in nextEvent }
+            if (key != null) when (key.substringBefore('/')) {
+                "settings", "update", "plugins" -> nextEvent[key] = stamp + 1000
+                "plugin" -> nextEvent[key] = stamp + 500
+            }
+            key?.let {
+                val queue = pendingMedia.getValue(it)
+                queue.removeFirst().also { if (queue.isEmpty()) pendingMedia.remove(key) }
+            }
         }
-        for ((payload, owners) in batch) peers.filter { it.id in owners }.forEach { it.text(payload) }
+        batch?.let { (payload, owners) -> peers.filter { it.id in owners }.forEach { it.text(payload) } }
     }
 
     private inner class Peer(val id: String, private val socket: Socket) {
