@@ -380,13 +380,23 @@ class RegistryRepositoryTest {
                     })
                 val missing = runCatching { attempt(null) }.exceptionOrNull() as moe.kiwi.thinkos.link.LinkFault
                 assertEquals(428, missing.status)
+                assertEquals("consent_required", missing.code)
                 val offer = missing.offer!!
                 val commit = offer.getString("commit")
                 val actual = moe.kiwi.thinkos.link.LinkPluginConsent(commit, listOf("network"), offer.getString("repo"), offer.getString("tier"))
-                for (stale in listOf(actual.copy(commit = "0".repeat(40)), actual.copy(permissions = emptyList()),
-                        actual.copy(permissions = listOf("network", "network")), actual.copy(repo = "other/probe"), actual.copy(tier = "official"))) {
+                for (stale in listOf(
+                    actual.copy(repo = actual.repo + "x"),
+                    actual.copy(commit = "b" + commit.drop(1)),
+                    actual.copy(tier = actual.tier.replaceFirstChar(Char::uppercaseChar)),
+                    actual.copy(permissions = listOf("Network")),
+                    actual.copy(permissions = emptyList()),
+                    actual.copy(permissions = listOf("network", "network")),
+                    actual.copy(tier = "official"),
+                )) {
                     val fault = runCatching { attempt(stale) }.exceptionOrNull() as moe.kiwi.thinkos.link.LinkFault
-                    assertEquals(409, fault.status); assertEquals(offer.toString(), fault.offer.toString())
+                    assertEquals(409, fault.status)
+                    assertEquals("consent_mismatch", fault.code)
+                    assertEquals(offer.toString(), fault.offer.toString())
                 }
                 assertTrue(host.consents.isEmpty()); assertTrue(host.prepared.isEmpty())
                 assertEquals("cancelled", runCatching { repository.mutate("install", id) }.exceptionOrNull()?.message)

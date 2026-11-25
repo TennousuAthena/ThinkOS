@@ -426,29 +426,35 @@ class ManagementTests(unittest.TestCase):
         peer = Peer(self)
         device = peer.device
         private = 'fixture-private-string'
+        release_notes = private + '-release-notes'
+        result_text = {key: f'{private}-result-{key}' for key in ('message', 'notes', 'reason')}
         peer.location(private)
         peer.patch_settings('sim-weather', access_key=private)
         peer.patch_settings('weather', endpoint='https://private.invalid/' + private)
         with device.cv:
-            device.updates.status.update(notes=private, result=dict(kind='updated', version='1.0.3', code=3,
-                message=private, notes=private, reason=private, extra=private), components=[
+            device.updates.status.update(notes=release_notes, result=dict(kind='updated', version='1.0.3', code=3,
+                extra=private, **result_text), components=[
                     dict(id='timesync', version='v1.1', code=1, state='current', extra=private),
                     dict(id='thinkos-cast', version='1.2.3-rc.4', code=2, state='ready'),
                     dict(id='thinkos-shell', version='v1.1-' + private, code=3, state='available'),
                     dict(id='thinkos-power', version='192.0.2.1', code=4, state='ready')])
             device.updates.status['inventory']['modules'][0]['installed_version'] = private
-            device.plugins.items['weather']['error'] = private
-            device.crashes.append(dict(at=1234, message=private, type=private))
+            device.plugins.items['weather']['error'] = private + '-plugin-error'
+            device.crashes.append(dict(at=1234, message=private + '-crash-message', type=private))
             device.files.log[:] = [dict(at=stamp, event='alert.info') for stamp in range(510)]
         peer.request('POST', 'commands', dict(target='alert.show', args=dict(level='info', title=private, body=private)))
         public = peer.get('update')
-        report = peer.get('diagnostics')
-        self.assertNotIn('logs', report)
+        self.assertEqual(release_notes, public['notes'])
+        self.assertEqual(result_text, {key: public['result'][key] for key in result_text})
+        summary = peer.get('diagnostics')
+        self.assertNotIn('logs', summary)
         report = peer.get('diagnostics?logs=1')
-        encoded = json.dumps(report, ensure_ascii=False).encode()
-        self.assertLessEqual(len(encoded), DIAGNOSTICS_BYTES)
-        for text in (private, peer.owner, 'access_key', '192.0.2.1', 'https://private.invalid'):
-            self.assertNotIn(text.encode(), encoded)
+        for response in (summary, report):
+            encoded = json.dumps(response, ensure_ascii=False).encode()
+            self.assertLessEqual(len(encoded), DIAGNOSTICS_BYTES)
+            self.assertNotIn('notes', response['update'])
+            for text in (private, peer.owner, 'access_key', '192.0.2.1', 'https://private.invalid'):
+                self.assertNotIn(text.encode(), encoded)
         self.assertEqual(['v1.1', '1.2.3-rc.4', '', ''], [row['version'] for row in report['update']['components']])
         self.assertEqual(dict(kind='updated', version='1.0.3', code=3, message='', notes=''), report['update']['result'])
         self.assertEqual('plugin_error', next(row for row in report['plugins'] if row['id'] == 'weather')['error'])
@@ -461,7 +467,6 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(peer.get('logs?limit=500'), report['logs'])
         self.assertEqual(500, len(report['logs']))
         self.assertIn(private, public['components'][2]['version'])
-        self.assertEqual(private, public['result']['reason'])
         self.assertEqual(public, peer.get('update'))
 
     def test_cross_model_backup_merges_atomic_scopes_and_never_grants_permissions(self):
