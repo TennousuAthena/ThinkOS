@@ -1,0 +1,11 @@
+name: thinkos_link
+description: ThinkOS 局域网 Link 客户端协议。
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  crypto: 3.0.7
+  multicast_dns: 0.3.3+1
+dev_dependencies:
+  test: ^1.29.0

@@ -76,6 +76,7 @@ export function eventAllowed(name: string, api: number, grants: Set<string>): bo
   const rule: Record<string,[number,string]> = {
     presence:[1,'presence'],gesture:[1,'presence'],location:[1,'location'],device:[1,'system.device'],
     cast:[9,'media'],apps:[9,'system.apps'],update:[10,'system.update'],practice:[10,'system.settings'],plugins:[10,'system.plugins'],
+    link:[13,'system.link'],
     media:[7,'media'],'media.session':[7,'media'],'media.track':[7,'media'],'media.error':[7,'media'],'media.warning':[7,'media'],'queue.end':[7,'media'],
   };
   return name==='mode'?api>=10:!rule[name] || (api >= rule[name][0] && grants.has(rule[name][1]));

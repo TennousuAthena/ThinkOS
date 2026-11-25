@@ -31,6 +31,24 @@ test('every native registered host method is routed by the simulator',()=>{
  const simulator=readFileSync(new URL('../web/runtime.ts',import.meta.url),'utf8');const cases=new Set([...simulator.matchAll(/case '([^']+)'/g)].map(value=>value[1]));
  assert.ok(methods.length>70);for(const method of methods)assert.ok(cases.has(method)||method.startsWith('media.')&&simulator.includes("method.startsWith('media.')"),method);
 });
+test('Link preview enforces API 13, the factory grant and a fresh tap',async t=>{
+ const {runtime,caller,call,awaitCall,events}=harness(t);
+ caller.grants.add('system.link'); caller.pkg.manifest.api=12;
+ assert.throws(()=>call('link.clients'),/API 13/);
+ assert.equal(eventAllowed('link',12,caller.grants),false);
+ caller.pkg.manifest.api=13; caller.grants.delete('system.link');
+ assert.throws(()=>call('link.openPairing'),/system.link/);
+ assert.equal(eventAllowed('link',13,caller.grants),false);
+ caller.grants.add('system.link'); caller.updateTap=null;
+ assert.deepEqual(await awaitCall('link.clients'),[JSON.stringify({clients:[]})]);
+ assert.deepEqual(await awaitCall('link.setEnabled',[true]),[null,'tap']);
+ caller.updateTap=performance.now();
+ assert.deepEqual(await awaitCall('link.setEnabled',[true]),[true]);
+ assert.equal(runtime.settings['link.enabled'],true);
+ assert.ok(events.some(event=>event.args[0]==='link'));
+ assert.deepEqual(await awaitCall('link.openPairing'),[null,'unavailable']);
+ assert.deepEqual(await awaitCall('link.remove',['123e4567-e89b-42d3-a456-426614174000']),[null,'not_found']);
+});
 test('system settings writes return values without destroying plugin config',async t=>{
  const {call,events,caller}=harness(t);
  assert.deepEqual(call('settings.set',['system','units.system','imperial']),{value:'imperial'});

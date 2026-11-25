@@ -69,6 +69,6 @@
     "android/app/src/main/cpp/lua/lzio.h": "9673f62eac2d0fe3010f9d23148be7b8113319fdf4c4490015cd9feae2ecaad4",
     "android/app/src/main/cpp/lua-pattern-budget.patch": "35fd42d4256c32acc2d6a5ca6bcaa75134aaee326cf2fa3d1457747948dd60ff",
     "android/app/src/main/cpp/tos_bridge.c": "d52992e1013e6c63c18400c35bbc63e75575f3b6a284cc2d06f74837933383f1",
-    "android/app/src/main/java/moe/kiwi/thinkos/plugin/LuaBootstrap.kt": "458c4b5a469efb6221ad7f01a5686c279b25aafe3c87513cc28172cf8f9187ae"
+    "android/app/src/main/java/moe/kiwi/thinkos/plugin/LuaBootstrap.kt": "f01e85c410d22bc0e0ceef0fec14805ecb1949ace473520055a073e47ef0c500"
   }
 }
