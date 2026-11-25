@@ -226,6 +226,7 @@ class _BackupPanelState extends State<BackupPanel> {
               ].join(' · '),
             ),
           ),
+          if (restoredSettings == null) const Text('只会改列出的项，其余保持不变'),
           if (settings.changes.isEmpty)
             const ListTile(title: Text('没有可写入的设置变更')),
           for (final change in settings.changes)

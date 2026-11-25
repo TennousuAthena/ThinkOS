@@ -614,8 +614,11 @@ void main() {
       await tap(tester, key('backup-export'));
       expect(devices.requests.last.uri.queryParameters, {'location': '1'});
       expect(jsonEncode(files.exports), contains('测试地点'));
+      final mergeSummary = find.text('只会改列出的项，其余保持不变');
+      expect(mergeSummary, findsNothing);
       await tap(tester, key('restore-preview'));
       expect(submissions, isEmpty);
+      expect(mergeSummary, findsOneWidget);
       expect(find.textContaining('保留设备当前地点'), findsOneWidget);
       expect(find.text('恢复出厂布局'), findsOneWidget);
       expect(find.textContaining('imperial'), findsOneWidget);
@@ -625,11 +628,13 @@ void main() {
         {'planId': 'a' * 64, 'backup': backup},
       ]);
       expect(previews, 2);
+      expect(mergeSummary, findsOneWidget);
       expect(find.textContaining('核对新的预览'), findsOneWidget);
       expect(find.textContaining('changed-at-device'), findsOneWidget);
       await tap(tester, key('restore-apply'));
       expect(submissions.last, {'planId': 'b' * 64, 'backup': backup});
       expect(find.textContaining('已写入的设置范围：system'), findsOneWidget);
+      expect(mergeSummary, findsNothing);
       expect(key('restore-apply'), findsNothing);
       await close(tester, devices);
     },
