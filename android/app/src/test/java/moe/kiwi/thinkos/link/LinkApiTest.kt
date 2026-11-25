@@ -1,26 +1,80 @@
 package moe.kiwi.thinkos.link
 
 import moe.kiwi.thinkos.net.HttpRequest
+import moe.kiwi.thinkos.net.HttpResponse
+import java.io.File
+import java.io.IOException
 import java.net.InetAddress
+import java.net.URLEncoder
+import java.nio.file.AccessDeniedException
 import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class LinkApiTest {
+    @get:Rule val sandbox = TemporaryFolder()
     private var clock = 10000L
     private val id = "123e4567-e89b-42d3-a456-426614174000"
     private val accounts = LinkAccounts(null, {}, { clock }, { 0L }, 1)
     private val events = LinkEvents({ clock }, { error("no connected clients") })
     private val pair = LinkPairing("a".repeat(32), ByteArray(32), { "桌面" }, accounts, { clock }, events::revoke)
     private val hello = LinkHello(1, 1, "a".repeat(32), "桌面", "starfire", LinkApk("0.1.47", 1047), 27, LinkPairingInfo(false, listOf("qr","sas")))
-    private fun api(db: LinkAccounts = accounts) = LinkApi(db, pair, events, { hello }, { error("unused") }, { error("unused") }, {}, { null }, {}, { clock })
+    private fun api(db: LinkAccounts = accounts, files: ((HttpRequest, String, LinkClient) -> HttpResponse)? = null, log: (String) -> Unit = {}) =
+        LinkApi(db, pair, events, { hello }, { error("unused") }, { error("unused") }, {}, { null }, {}, { clock }, files = files, log = log)
     private fun request(path: String, method: String = "GET", headers: Map<String,String> = emptyMap(), body: String = "") =
         HttpRequest(method, LinkApi.PREFIX + path, headers, body.toByteArray(), InetAddress.getLoopbackAddress())
     private val version = mapOf("x-link-proto" to "1")
     @After fun stop() { events.stop() }
+
+    @Test fun libraryDeletionKeepsLiteralPlusAndReturnsOnlyStructuredFailureCodes() {
+        val root = sandbox.newFolder("music")
+        val name = "中文 (24) [42]+A%2B.flac"
+        val file = File(root, name).apply { writeText("selected") }
+        val other = File(root, name.replace(' ', '+')).apply { writeText("other") }
+        val changed = mutableListOf<String>()
+        val logged = mutableListOf<String>()
+        var fault: Exception? = null
+        var writable = true
+        val paths = LinkMediaPaths({ fault?.let { throw it }; root }, { writable })
+        val library = LinkLibrary(paths, sandbox.newFolder("index"), changed::add)
+        val api = api(files = { req, _, _ ->
+            library.delete("music", LinkFilesApi.query(req.target).getValue("path"))
+            HttpResponse(204)
+        }, log = logged::add)
+        val auth = version + ("authorization" to "Bearer " + accounts.grant(id, "Mac", "macos"))
+        val encoded = URLEncoder.encode(name, "UTF-8")
+        fun delete(query: String = encoded) = api.handle(request("library/music/file?path=$query", "DELETE", auth))
+        fun rejected(status: Int, code: String) {
+            val reply = delete()
+            assertEquals(status, reply.status)
+            val detail = LinkFailure.fromJson(JSONObject(String(reply.body, Charsets.UTF_8))).error
+            assertEquals(code, detail.code)
+            assertEquals(code.replace('_', ' '), detail.message)
+            assertEquals(code, logged.last())
+        }
+        writable = false; rejected(503, "unavailable"); writable = true
+        fault = AccessDeniedException(file.path); rejected(403, "forbidden")
+        fault = SecurityException(file.path); rejected(403, "forbidden")
+        fault = IOException(file.path); rejected(500, "internal")
+        fault = IllegalStateException(file.path); rejected(500, "internal")
+        assertTrue(changed.isEmpty()); assertTrue(file.exists()); fault = null
+        if (root.toPath().fileSystem.supportedFileAttributeViews().contains("posix")) {
+            val permissions = java.nio.file.Files.getPosixFilePermissions(root.toPath())
+            try {
+                java.nio.file.Files.setPosixFilePermissions(root.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"))
+                if (!java.nio.file.Files.isWritable(root.toPath())) { rejected(403, "forbidden"); assertTrue(file.exists()); assertTrue(changed.isEmpty()) }
+            } finally { java.nio.file.Files.setPosixFilePermissions(root.toPath(), permissions) }
+        }
+        assertEquals(204, delete().status); assertFalse(file.exists()); assertTrue(other.exists())
+        rejected(404, "not_found")
+        file.writeText("second"); assertEquals(204, delete(encoded.replace("+", "%20")).status)
+        assertFalse(file.exists()); assertEquals("other", other.readText()); assertEquals(listOf("music", "music"), changed)
+    }
 
     @Test fun unauthorizedVersionAndBadJson() {
         val api = api()

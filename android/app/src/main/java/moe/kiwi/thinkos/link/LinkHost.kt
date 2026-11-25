@@ -106,7 +106,7 @@ internal class LinkHost(private val app: Context, private val settings: Settings
                 val api = LinkApi(accounts, pairing, events, ::hello, { device.info(hello()) }, { device.snapshot(events.connected()) },
                     { device.command(it, name(identity)) }, device::art, { worker.post { disableIfEmpty() } }, SystemClock::elapsedRealtime,
                     files::handle, { request, client -> if (request.target == "media.queue") { files.queue(request.args); true } else device.extra(request, client.clientId) }, preferences::handle,
-                    { req, route -> management.handle(req, route) }) { request ->
+                    { req, route -> management.handle(req, route) }, log = ::linkLog) { request ->
                     val locale = LinkSettingsApi.language(request.headers["accept-language"], java.util.Locale.getDefault())
                     val value = when (request.method) {
                         "GET" -> deck.describe(locale, safe())

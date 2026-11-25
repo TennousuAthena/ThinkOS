@@ -13,6 +13,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.READ
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.util.TreeSet
 
@@ -68,9 +69,13 @@ internal class LinkLibrary(val paths: LinkMediaPaths, private val privateDir: Fi
 
     fun delete(root: String, path: String) {
         val file = paths.resolve(root, path, write = true)
-        item(root, path, file)
-        Files.delete(file.toPath()); fsyncDirectory(file.parentFile!!)
-        Files.deleteIfExists(index(root, path).toPath()); changed(root)
+        if (!LinkMediaType.allowed(root, file.name) || !Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).isRegularFile)
+            throw LinkFault(404, "not_found")
+        Files.delete(file.toPath())
+        try {
+            fsyncDirectory(file.parentFile!!)
+            Files.deleteIfExists(index(root, path).toPath())
+        } finally { changed(root) }
     }
 
     fun duplicate(root: String, dir: String, size: Long, hash: String): LinkLibraryItem? {

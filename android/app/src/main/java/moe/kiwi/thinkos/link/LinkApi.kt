@@ -20,6 +20,7 @@ internal class LinkApi(
     private val extendedCommand: ((LinkCommand, LinkClient) -> Boolean)? = null,
     private val settings: ((HttpRequest, String, LinkClient) -> HttpResponse)? = null,
     private val management: ((HttpRequest, String) -> HttpResponse)? = null,
+    private val log: (String) -> Unit = {},
     private val deck: ((HttpRequest) -> HttpResponse)? = null,
 ) {
     data class Art(val revision: Long, val type: String, val bytes: ByteArray)
@@ -41,11 +42,20 @@ internal class LinkApi(
         budget.tokens -= 1
     }
 
-    fun handle(request: HttpRequest): HttpResponse = try { dispatch(request) }
-        catch (fault: LinkFault) { error(fault) }
-        catch (invalid: IllegalArgumentException) { error(LinkFault(400, "bad_request")) }
-        catch (invalid: org.json.JSONException) { error(LinkFault(400, "bad_request")) }
-        catch (invalid: java.nio.charset.CharacterCodingException) { error(LinkFault(400, "bad_request")) }
+    fun handle(request: HttpRequest): HttpResponse = try { dispatch(request) } catch (failure: Exception) {
+        val cause = if (failure is java.nio.file.DirectoryIteratorException) failure.cause else failure
+        val fault = when (cause) {
+            is LinkFault -> cause
+            is IllegalArgumentException, is org.json.JSONException, is java.nio.charset.CharacterCodingException -> LinkFault(400, "bad_request")
+            is java.nio.file.NoSuchFileException -> LinkFault(404, "not_found")
+            is java.nio.file.AccessDeniedException, is java.nio.file.ReadOnlyFileSystemException, is SecurityException -> LinkFault(403, "forbidden")
+            is InterruptedException -> { Thread.currentThread().interrupt(); LinkFault(503, "unavailable") }
+            is java.util.concurrent.RejectedExecutionException -> LinkFault(503, "unavailable")
+            else -> LinkFault(500, "internal")
+        }
+        log(fault.code)
+        error(fault)
+    }
 
     private fun dispatch(request: HttpRequest): HttpResponse {
         val path = request.target.substringBefore('?')

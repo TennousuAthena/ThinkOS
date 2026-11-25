@@ -56,18 +56,11 @@ internal class LinkFilesApi(app: Context, private val reserve: () -> Long, priva
     fun handle(request: HttpRequest, route: String, client: LinkClient): HttpResponse = try {
         io.submit<HttpResponse> { dispatch(request, route, client) }.get()
     } catch (failure: ExecutionException) {
-        when (val error = failure.cause) {
-            is java.nio.file.NoSuchFileException -> throw LinkFault(404, "not_found")
-            is java.io.IOException, is SecurityException -> throw LinkFault(503, "unavailable")
-            else -> throw error ?: failure
-        }
+        throw failure.cause ?: failure
     }
     private fun dispatch(req: HttpRequest, route: String, client: LinkClient): HttpResponse {
         val id = client.clientId; val method = req.method
-        val query = mutableMapOf<String,String>()
-        for (pair in req.target.substringAfter('?', "").split('&').filter { it.isNotEmpty() }) {
-            val key = decode(pair.substringBefore('=')); require(key !in query); query[key] = decode(pair.substringAfter('=', ""))
-        }
+        val query = query(req.target)
         fun json() = UpdateJson.read(req.body, LinkLimits.jsonBytes)
         fun integer(key: String, default: Int, maximum: Int) = query[key]?.let { it.toIntOrNull()?.takeIf { n -> n in 1..maximum } ?: throw IllegalArgumentException() } ?: default
         val part = route.split('/').map(::decode)
@@ -85,7 +78,7 @@ internal class LinkFilesApi(app: Context, private val reserve: () -> Long, priva
             part.first() == "transfers" && part.size == 3 && part.last() == "commit" && method == "POST" -> synchronized(mutation) { transfers.commit(id, key).let { (status, data) -> LinkApi.json(data, status) } }
             part.first() == "library" && part.size == 2 && method == "GET" -> LinkApi.json(library.list(key, LinkMediaPaths.relative(query["dir"].orEmpty(), true), query["cursor"], integer("limit", 100, 200)).toJson())
             part.first() == "library" && part.size == 3 && part.last() == "file" -> {
-                val path = LinkMediaPaths.relative(query.getValue("path"))
+                val path = LinkMediaPaths.relative(requireNotNull(query["path"]))
                 when (method) {
                     "GET" -> library.download(key, path, req.headers["range"])
                     "DELETE" -> synchronized(mutation) { albums.allowDelete(key, path); library.delete(key, path); HttpResponse(204) }
@@ -114,6 +107,15 @@ internal class LinkFilesApi(app: Context, private val reserve: () -> Long, priva
     }
     companion object {
         val groups = setOf("transfers", "library", "albums", "storage", "screenshot", "logs")
+        fun query(target: String): Map<String, String> {
+            val result = mutableMapOf<String, String>()
+            for (pair in target.substringAfter('?', "").split('&').filter { it.isNotEmpty() }) {
+                val key = URLDecoder.decode(pair.substringBefore('='), "UTF-8")
+                require(key !in result)
+                result[key] = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
+            }
+            return result
+        }
         private fun decode(value: String): String = URLDecoder.decode(value.replace("+", "%2B"), "UTF-8")
     }
 }
