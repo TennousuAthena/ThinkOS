@@ -525,11 +525,11 @@ Content-Range: bytes <起>-<止>/<总长>
 |---|---|
 | `GET /link/v1/plugins` | `{rev, items: [{id, name, version, source, removable, autoUpdate?, pages: [页面键], permissions: [], update?: {version}}]}`。`source`：`builtin`（出厂自带）、`registry`（从签名仓库装的）、`local`（从目录装的，只读）。`autoUpdate` 只有 `registry` 的有 |
 | `GET /link/v1/plugins/catalog` | 查询参数 `query`、`tag`、`offset`、`limit`（最多 50）、`refresh`。返回设备签名目录的一页，字段和 `tos.plugins.catalog()` 一样：`{items: [{id, name, summary, author, repo, license, tier, version, commit, digest, size, permissions, why, tags, installed, update, revoked, error}], total, offset, configured, refreshing, error, expired}`。文字按请求语言 |
-| `POST /link/v1/plugins/{id}/install`、`…/update` | 体 `{"consent": {"commit": "…", "permissions": ["…"]}}`。设备本来要用户确认的情况（第一次安装、权限变多、来源仓库变了）必须带 `consent`，其余可省略。成功受理回 202 `{"state": "installing"}` |
+| `POST /link/v1/plugins/{id}/install`、`…/update` | 体 `{"consent": {"repo": "…", "commit": "…", "tier": "…", "permissions": ["…"]}}`。设备本来要用户确认的情况（第一次安装、权限变多、来源仓库变了）必须带 `consent`，其余可省略。成功受理回 202 `{"state": "installing"}` |
 | `PUT /link/v1/plugins/{id}/auto` | 体 `{"on": true}`，开关这个插件的自动更新 |
 | `DELETE /link/v1/plugins/{id}` | 卸载。只有 `source` 为 `registry` 的可以，其它回 409 `not_removable`。回 200，内容同 `GET /link/v1/plugins` |
 
-- **确认怎么给**：伙伴先从 `catalog` 拿到这个插件现在的 `commit` 和 `permissions`，给用户看来源、权限和原因（`why`），用户确认后，原样带回 `consent`。设备拿自己刚验过签名的目录再算一遍：`commit` 和权限列表一个字都不能差，不然回 409 `consent_mismatch`，带当前的 `offer`，伙伴重新给用户看。需要确认但没带 `consent`，回 428 `consent_required`，也带 `offer`。设备上不弹任何东西。
+- **确认怎么给**：伙伴先从 `catalog` 拿到这个插件现在的 `commit` 和 `permissions`，给用户看来源、权限和原因（`why`），用户确认后，原样带回 `consent`。设备拿自己刚验过签名的目录再算一遍：`repo`、`commit`、`tier` 和权限列表一个字都不能差，不然回 409 `consent_mismatch`，带当前的 `offer`（含这四项），伙伴重新给用户看。`consent` 必须覆盖设备上原生确认框拿来让用户做决定的每一项（来源仓库、提交、层级、权限），所以以后确认框再多显示一项，这里也要同步加。`consent` 里的四项缺一项，回 400 `invalid_args`。这样即使新旧版本同一个提交、同样的权限，只是来源仓库换了，设备也能核实伙伴展示过新仓库。需要确认但没带 `consent`，回 428 `consent_required`，也带 `offer`。设备上不弹任何东西。
 - 安装是后台任务：同一时间只有一个，再来回 409 `busy`。进度和结果经事件 `plugin` 发出，也可以 `GET /link/v1/plugins` 看。设备此刻不能装（正在放视频或投屏、插件数达到上限、目录暂不可用）回 503 `unavailable`；目录里把这个版本撤销了、版本不比已装的新等，回 422 `plugin_rejected`，`reason` 取设备给出的原因。
 - 从仓库装的插件，页面都是应用（§18.3）：不进翻页，装、卸、更新都不改变翻页顺序、三个角色和当前页，设备屏幕上什么都不跳。伙伴的插件列表照常列出它的页面（`pages`），它们在设备的应用磁贴页里出现或消失。只有当“可以进翻页的页面”的集合真的变了（目前只会因为出厂或 `local` 来源的变化发生），才按 §18 更新布局的 `rev` 并发 `deck` 事件。
 - 设备断网、目录过期或没配置时：`catalog` 回 `configured` 和 `expired` 的真实状态，安装回 503。已装插件照常运行。
@@ -565,7 +565,7 @@ Content-Range: bytes <起>-<止>/<总长>
 }
 ```
 
-- `plugins[].state`：`running`、`stopped` 或 `error`（带 `error`，是设备给出的简短原因）。`update` 同 §19.3 的状态。
+- `plugins[].state`：`running`、`stopped` 或 `error`（带 `error`，是设备给出的简短原因）。`update` 取 §19.3 的状态里设备自己生成的结构化字段（版本、通道、阶段、各项能否、组件清单的 id 与版本）。**设备从网络或插件拿到的自由文本一律不进诊断包**：更新说明 `notes`、结果里的 `message`、`notes`、`reason` 整个去掉（schema 里必填的文字置为空串），`plugins[].error` 只给设备自己的原因代码，`crashes.last` 只有时间和类型代码，不含异常消息。`GET /link/v1/update` 本身照原样返回，只有诊断包里的副本是这样处理的。诊断包里每个字符串字段，要么是设备自己生成的枚举、版本号、id，要么不出现。
 - **不含**：令牌、密钥、`secret` 字段、任何设置的值（`overrides` 只列改过的键名，因为地点等设置涉及隐私）、完整的网络地址、别的应用的信息。
 - 查询参数 `logs=1` 时另加 `logs`：最近最多 500 条应用日志，同 `GET /link/v1/logs`。
 - 日志和截屏仍用 §16.6 的端点。
@@ -617,7 +617,7 @@ Content-Range: bytes <起>-<止>/<总长>
 ### 19.8 测试要求
 
 - 插件列表和目录与同一语言下的 `tos.plugins.catalog()` 一致。目录用现有的本地签名夹具和局域网镜像（REG-2、REG-2b 的做法）；夹具用不上时，主机和 JVM 测试照做，真机项标“待人工”，不用别的办法冒充。
-- 安装：缺 `consent` 回 428；`consent` 和目录对不上回 409；对上了才装；这几步设备屏幕上都没有出现界面。权限变多的更新也一样。卸载后布局和 `deck` 事件正确，设备上显示的页面不跳。
+- 安装：缺 `consent` 回 428；`consent` 缺 `repo`、`commit`、`tier`、`permissions` 任一项回 400；`consent` 和目录对不上回 409（四项分别改一个字都要失败，包括只换来源仓库、提交和权限都不变的那种）；对上了才装；这几步设备屏幕上都没有出现界面。权限变多的更新也一样。卸载后布局和 `deck` 事件正确，设备上显示的页面不跳。
 - 更新：设备已是最新时，`check` 后状态是“已是最新”；没有安装路由；视频或投屏时 `download` 被拒。
-- 诊断：往设备里写几个哨兵值（`secret`、地点、完整地址），诊断包里一个都找不到。
+- 诊断：往设备里写几个哨兵值（`secret`、地点、完整地址），诊断包里一个都找不到。再把哨兵值放进更新说明、更新结果的各个文字字段、插件错误和崩溃消息，`GET /link/v1/update` 原样返回它们，诊断包里一个都找不到。
 - 备份：往返一致（备份，改几项设置，恢复，备份里列出的键和备份一致）；备份里没有的键，恢复后保持恢复前的值；备份没带地点时，目标地点不变；`deck` 为 `null` 时恢复成出厂布局，没有 `deck` 键时布局不动；默认不含地点；`secret`、`link.*`、`onboarding.*`、令牌不在包里；备份里放进不认识的键，只被报告、不被写；`planId` 不符回 409；用别的型号的备份（模拟器）恢复，不认识的键被拒绝，其余成功；恢复前后设备状态按 §11H 的规矩存档和核对。
