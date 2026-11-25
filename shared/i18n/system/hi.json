@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "सहयोगी उपकरण",
+  "setting_link_enabled": "कनेक्शन की अनुमति दें",
+  "setting_link_port": "पोर्ट",
+  "setting_link_storage_reserve_mb": "आरक्षित जगह",
+  "link_pair": "जोड़ें",
+  "link_cancel": "रद्द करें",
+  "link_paired": "जोड़े गए",
   "app_name": "ThinkOS",
   "service_channel": "डिवाइस चल रहा है",
   "service_title": "ThinkOS चल रहा है",

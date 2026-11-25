@@ -125,6 +125,7 @@ local function new(options)
     },
     library = {list = function(opts)
       env.calls[#env.calls + 1] = clone(opts)
+      if env.onList then env.onList(opts) end
       local result = env.lists[opts.kind]
       if result == nil then return nil, "denied" end
       return result
@@ -178,6 +179,22 @@ local function music(n)
     artist = "", album = "", mime = "audio/flac", duration = 180000 + i} end
   return items
 end
+
+test("library updates only scan changed roots with one trailing scan per busy root", function()
+  local env = new()
+  env.fire()
+  env.calls = {}
+  env.onList = function()
+    env.onList = nil
+    for index = 1, 300 do env.event("library", "music"); env.event("library", "movies") end
+    env.event("library", "pictures")
+    assert(#env.calls == 1)
+  end
+  env.event("library", "music")
+  assert(#env.calls == 3 and env.calls[1].kind == "audio" and env.calls[2].kind == "video" and env.calls[3].kind == "audio")
+  env.event("library", "movies")
+  assert(#env.calls == 4 and env.calls[4].kind == "video")
+end)
 
 test("start shows the stored history at once and scans after a moment", function()
   local env = new({lists = {audio = {items = music(3)}, video = {items = {{url = "file:///sdcard/Movies/a.mp4", kind = "video", title = "Film", duration = 7200000}}}}})

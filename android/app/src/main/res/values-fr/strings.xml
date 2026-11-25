@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GENERATED from shared/i18n/system by tools/gen_android_strings.py - DO NOT EDIT -->
 <resources>
+    <string name="setting_section_link">Appareils associés</string>
+    <string name="setting_link_enabled">Autoriser les connexions</string>
+    <string name="setting_link_port">Port</string>
+    <string name="setting_link_storage_reserve_mb">Espace réservé</string>
+    <string name="link_pair">Associer</string>
+    <string name="link_cancel">Annuler</string>
+    <string name="link_paired">Associés</string>
     <string name="app_name">ThinkOS</string>
     <string name="service_channel">Appareil en fonctionnement</string>
     <string name="service_title">ThinkOS est en cours d’exécution</string>

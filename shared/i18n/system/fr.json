@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "Appareils associés",
+  "setting_link_enabled": "Autoriser les connexions",
+  "setting_link_port": "Port",
+  "setting_link_storage_reserve_mb": "Espace réservé",
+  "link_pair": "Associer",
+  "link_cancel": "Annuler",
+  "link_paired": "Associés",
   "app_name": "ThinkOS",
   "service_channel": "Appareil en fonctionnement",
   "service_title": "ThinkOS est en cours d’exécution",

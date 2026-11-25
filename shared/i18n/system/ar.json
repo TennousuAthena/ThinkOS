@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "الأجهزة المقترنة",
+  "setting_link_enabled": "السماح بالاتصال",
+  "setting_link_port": "المنفذ",
+  "setting_link_storage_reserve_mb": "المساحة المحجوزة",
+  "link_pair": "إقران",
+  "link_cancel": "إلغاء",
+  "link_paired": "الأجهزة المقترنة",
   "app_name": "ThinkOS",
   "service_channel": "الجهاز قيد التشغيل",
   "service_title": "ThinkOS قيد التشغيل",

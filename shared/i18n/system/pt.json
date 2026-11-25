@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "Dispositivos pareados",
+  "setting_link_enabled": "Permitir conexões",
+  "setting_link_port": "Porta",
+  "setting_link_storage_reserve_mb": "Espaço reservado",
+  "link_pair": "Parear",
+  "link_cancel": "Cancelar",
+  "link_paired": "Pareados",
   "app_name": "ThinkOS",
   "service_channel": "Dispositivo em execução",
   "service_title": "O ThinkOS está em execução",

@@ -1,4 +1,7 @@
 {
+  "link.pair": "Vincular un dispositivo",
+  "link.paired": "Vinculados",
+  "link.remove": "¿Eliminar este dispositivo?",
   "name": "Ajustes",
   "title": "Ajustes",
   "done": "Listo",
@@ -14,6 +17,8 @@
   "error.order_below": "Debe ser menor que «{label}»",
   "error.order_above": "Debe ser mayor que «{label}»",
   "reset": "Restaurar valores",
+  "layout.reset": "Restablecer la disposición",
+  "layout.confirm": "¿Restablecer la disposición predeterminada?",
   "reset.confirm": "¿Restaurar valores de esta página?",
   "about": "Acerca de",
   "advanced": "Avanzado",

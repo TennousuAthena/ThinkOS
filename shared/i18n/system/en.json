@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "ThinkOS Companion",
+  "setting_link_enabled": "Enable companion connections",
+  "setting_link_port": "Port",
+  "setting_link_storage_reserve_mb": "Reserved storage",
+  "link_pair": "Pair",
+  "link_cancel": "Cancel",
+  "link_paired": "Paired",
   "app_name": "ThinkOS",
   "service_channel": "Device running",
   "service_title": "ThinkOS is running",

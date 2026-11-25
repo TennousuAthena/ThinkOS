@@ -70,6 +70,23 @@ class PluginPackageTests(unittest.TestCase):
         self.assertEqual(10,tools.SCHEMAS['layouts.json']['x-thinkos-api']['runtimeMethods']['update.status'])
         self.assertEqual(10,tools.SCHEMAS['layouts.json']['x-thinkos-api']['runtimeEvents']['update'])
 
+    def test_link_capabilities_and_settings_manifest_require_api_thirteen(self):
+        manifest = json.loads((ROOT / 'plugins/settings/manifest.json').read_text())
+        self.assertGreaterEqual(manifest['api'], 13)
+        self.assertIn('system.link', manifest['permissions'])
+        tools.validate_manifest(manifest)
+        declaration = dict(id='example', name='Example', version='1.0.0', permissions=['system.link'])
+        permissions = tools.SCHEMAS['manifest.json']['properties']['permissions']['items']['enum']
+        tools.validate_manifest(dict(declaration, api=13, permissions=permissions))
+        for api in range(1, 13):
+            with self.subTest(api=api), self.assertRaises(tools.ValidationError):
+                tools.validate_manifest(dict(declaration, api=api))
+        vocabulary = tools.SCHEMAS['layouts.json']['x-thinkos-api']
+        self.assertEqual(13, vocabulary['permissions']['system.link'])
+        self.assertEqual(13, vocabulary['runtimeEvents']['link'])
+        for method in ('link.clients', 'link.setEnabled', 'link.openPairing', 'link.remove'):
+            self.assertEqual(13, vocabulary['runtimeMethods'][method])
+
     def test_launcher_role_requires_api_nine_and_system_apps(self):
         value = {'id': 'launcher-test', 'name': 'Launcher', 'version': '1.0.0', 'api': 9,
                  'permissions': ['system.apps'], 'pages': [{'id': 'main', 'title': 'Apps', 'view': 'views/main.json', 'roles': ['launcher']}]}
@@ -98,9 +115,9 @@ class PluginPackageTests(unittest.TestCase):
 
     def test_api_three_gallery_exposes_bing_and_local_through_shared_interfaces(self):
         manifest, _ = packages.validate_plugin(ROOT / 'plugins/gallery')
-        self.assertEqual(9, manifest['api'])
+        self.assertEqual(14, manifest['api'])
         self.assertEqual(['library', 'network'], manifest['permissions'])
-        self.assertEqual('bing', manifest['settings']['source']['default'])
+        self.assertEqual('all', manifest['settings']['source']['default'])
         self.assertEqual({'bing', 'local', 'all'}, {x['value'] for x in manifest['settings']['source']['choices']})
         self.assertEqual('https://www.bing.com/HPImageArchive.aspx', manifest['settings']['endpoint']['default'])
         self.assertEqual(12, manifest['settings']['pan_seconds']['default'])
@@ -427,9 +444,10 @@ class PluginPackageTests(unittest.TestCase):
         self.assertEqual({'media', 'network'}, set(manifest['permissions']))
         self.assertTrue(any(page.get('live') for page in manifest['pages']))
 
-    def test_player_plugin_is_a_valid_api_twelve_package(self):
+    def test_player_plugin_subscribes_to_library_changes(self):
         manifest, _ = packages.validate_plugin(ROOT / 'plugins/player')
-        self.assertEqual(12, manifest['api'])
+        self.assertEqual(14, manifest['api'])
+        self.assertIn('library', manifest['permissions'])
         self.assertTrue({'media', 'network'}.issubset(manifest['permissions']))
         self.assertEqual('', manifest['settings']['music_source_url']['default'])
         self.assertTrue(next(page for page in manifest['pages'] if page['id'] == 'search')['live'])

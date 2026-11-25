@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "সহযোগী ডিভাইস",
+  "setting_link_enabled": "সংযোগ চালু করুন",
+  "setting_link_port": "পোর্ট",
+  "setting_link_storage_reserve_mb": "সংরক্ষিত জায়গা",
+  "link_pair": "যুক্ত করুন",
+  "link_cancel": "বাতিল",
+  "link_paired": "যুক্ত ডিভাইস",
   "app_name": "ThinkOS",
   "service_channel": "ডিভাইস চলছে",
   "service_title": "ThinkOS চলছে",

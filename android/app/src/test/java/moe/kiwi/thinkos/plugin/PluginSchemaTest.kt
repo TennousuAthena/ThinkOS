@@ -52,6 +52,11 @@ class PluginSchemaTest {
         PluginSchema.validateManifest(value)
         for (api in 1..9) rejected { PluginSchema.validateManifest(JSONObject(value.toString()).put("api", api)) }
     }
+    @Test fun linkPermissionRequiresApiThirteen() {
+        val declaration = manifest().put("permissions", JSONArray().put("system.link"))
+        for (api in 1..12) rejected { PluginSchema.validateManifest(declaration.put("api", api)) }
+        PluginSchema.validateManifest(declaration.put("api", 13))
+    }
     @Test fun launcherRequiresApiNineAndTheDeclaredSystemCapability() {
         val value = JSONObject("""{"id":"launcher-test","name":"Launcher","version":"1.0.0","api":9,"permissions":["system.apps"],"pages":[{"id":"main","title":"Apps","view":"views/main.json","roles":["launcher"]}]}""")
         PluginSchema.validateManifest(value)

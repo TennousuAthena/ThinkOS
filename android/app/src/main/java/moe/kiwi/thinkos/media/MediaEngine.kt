@@ -600,6 +600,11 @@ class MediaEngine(
             "audioTracks" to describeTracks(audioRefs), "textTracks" to describeTracks(textRefs))
     }
 
+    internal fun currentArtwork(maximum: Int): ByteArray? {
+        checkMain()
+        return player?.mediaMetadata?.artworkData?.takeIf { queue.current != null && it.size in 1..maximum }
+    }
+
     fun release() {
         checkMain()
         stop()

@@ -28,8 +28,10 @@ local function clone(v) if type(v)~="table" then return v end; local r={}; for k
 local encoded,sequence={},0
 local function encode(v) sequence=sequence+1; local k="json:"..sequence; encoded[k]=clone(v); return k end
 local function decode(v) if v=="[]" then return {} end; return clone(assert(encoded[v],"Invalid JSON")) end
-local function fixture(saved,overrides)
+local function fixture(saved,overrides,localItems)
   local f={handlers={},timers={},calls={},saved=saved or {},states={},now=1793347200000,locale={language="zh",region="CN"}}
+  f.localItems=localItems or {{src="file:///local.jpg",title="Local"}}
+  f.scans=0
   local config={source="bing",market="auto",endpoint=endpoint,history=30,wallpaper_only=true,refresh_hours="6",retry_initial=60,retry_max=900,clock_retry=30,local_dir="",scan_seconds=300}
   for k,v in pairs(overrides or {}) do config[k]=v end
   tos={config=config,json={encode=encode,decode=decode},locale=function() return f.locale end,time={now=function() return f.now end},
@@ -44,7 +46,11 @@ local function fixture(saved,overrides)
       if f.suspend then coroutine.yield() end
       if f.fail or f.failSecond and url:find("idx=7",1,true) then return nil,"offline" end
       return {status=200,body=encode({images={photo(name,nil,title)}})}
-    end},library={list=function() if f.suspendLocal then coroutine.yield() end; return {items={{src="file:///local.jpg",title="Local"}},directory="/private/Pictures"} end}}
+    end},library={list=function()
+      f.scans=f.scans+1
+      if f.suspendLocal then coroutine.yield() end
+      return {items=f.localItems,directory="/private/Pictures"}
+    end}}
   assert(loadfile(source))()
   function f.event(n,...) return f.handlers[n](...) end
   function f.fire() for n,v in ipairs(f.timers) do if v then f.timers[n]=false; v.fn(); return end end; error("No timer") end
@@ -80,3 +86,25 @@ f.name="Fresh"; f.suspend=false; assert(coroutine.resume(old))
 for _,state in ipairs(f.states) do for _,item in ipairs(state.photos) do assert(item.id~="OHR.Old", "old network generation escaped during a local scan") end end
 f.suspendLocal=false; assert(coroutine.resume(change)); assert(#f.state.photos==2)
 print("PASS simultaneous source and market changes revoke HTTP responses before local IO yields")
+
+local daily=fixture(); daily.fire()
+local mixed=fixture(daily.saved,{source="all"},{})
+mixed.event("library","pictures")
+assert(#mixed.state.photos==1 and mixed.state.photos[1].id=="OHR.A")
+local dailyUrl=mixed.state.photos[1].src
+mixed.localItems={{src="file:///Pictures/album1/a.jpg",title="a"},{src="file:///Pictures/album2/b.jpg",title="b"}}
+local scans=mixed.scans
+mixed.event("library","music"); assert(mixed.scans==scans)
+mixed.event("library","pictures")
+local photos=mixed.state.photos
+assert(mixed.scans==scans+1 and #mixed.calls==0 and #photos==3)
+assert(photos[1].src==dailyUrl and photos[2].src==mixed.localItems[1].src and photos[3].src==mixed.localItems[2].src)
+local public=mixed.state.public.daily
+assert(#public.photos==1 and public.photos[1].src==dailyUrl and public.cover==dailyUrl)
+local albumItems=mixed.localItems
+mixed.localItems={}; mixed.event("library","pictures")
+assert(#mixed.state.photos==1 and mixed.state.photos[1].src==dailyUrl)
+local onlyDaily=fixture(daily.saved,{source="bing"},albumItems)
+onlyDaily.event("library","pictures")
+assert(onlyDaily.scans==0 and #onlyDaily.state.photos==1 and onlyDaily.state.photos[1].src==dailyUrl)
+print("PASS empty mixed gallery, album additions/removal on pictures events, daily-only export and saved Bing choice")

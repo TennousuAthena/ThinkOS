@@ -1,4 +1,7 @@
 {
+  "link.pair": "配對新夥伴",
+  "link.paired": "已配對",
+  "link.remove": "移除此夥伴？",
   "name": "設定",
   "title": "設定",
   "done": "完成",
@@ -14,6 +17,8 @@
   "error.order_below": "必須小於「{label}」",
   "error.order_above": "必須大於「{label}」",
   "reset": "恢復預設",
+  "layout.reset": "恢復預設佈局",
+  "layout.confirm": "恢復預設佈局？",
   "reset.confirm": "恢復此頁的預設設定？",
   "about": "關於本機",
   "advanced": "進階",

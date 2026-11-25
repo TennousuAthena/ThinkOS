@@ -65,6 +65,8 @@ tos.settings={
   reset=function(scope,key) local r=host("settings.reset",scope,key); if r and r.error then return nil,r.error end end,
   open=function(scope,section) assert(type(scope)=="string"); assert(section==nil or type(section)=="string"); host("settings.open",scope,section) end,
   about=function() return host("settings.about") end,
+  layoutConfigured=function() return host("settings.layoutConfigured") end,
+  resetLayout=function() local result=host("settings.resetLayout"); if result==true then return true end; return nil,result end,
 }
 tos.device={
   get=function() return host("device.get") end,
@@ -89,6 +91,12 @@ tos.onboarding={
 tos.panel={close=function() host("panel.close") end}
 tos.back={intercept=function(on) host("back.intercept",on==true) end}
 tos.cast={status=function() return host("cast.status") end}
+tos.link={
+  clients=function() local value,err=await("link.clients"); if err then return nil,err end; return json.decode(value).clients end,
+  setEnabled=function(value) return await("link.setEnabled",value) end,
+  openPairing=function() return await("link.openPairing") end,
+  remove=function(id) return await("link.remove",id) end,
+}
 tos.update={
   status=function() return host("update.status") end,
   open=function() return await("update.open") end,

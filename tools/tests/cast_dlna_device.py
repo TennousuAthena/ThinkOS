@@ -59,12 +59,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', default=os.environ.get('ANDROID_SERIAL', 'HUA0BWUT'))
     parser.add_argument('--samples', type=Path, default=Path('/tmp/thinkos-media-samples'))
-    parser.add_argument('--keep-muted', action='store_true', help='Require media volume0 and omit nonzero session-volume/mute changes')
+    parser.add_argument('--keep-muted', action='store_true', help='Keep session volume and mute settings fixed while testing with the media stream at zero')
     args = parser.parse_args()
     device = Device(args.serial)
-    if args.keep_muted:
-        assert re.search(r'volume is 0\b', device.shell('media', 'volume', '--stream', 3, '--get'))
-    device.start_log()
+    with device.muted_media():
+        return run(args, device)
+
+
+def run(args, device):
+    device.start_log(clear=False)
     device.adb('reverse', 'tcp:%d' % PORT, 'tcp:%d' % PORT)
     origin = Origin(args.samples)
     origin.start()

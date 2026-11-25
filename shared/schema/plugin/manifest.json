@@ -42,7 +42,10 @@
         9,
         10,
         11,
-        12
+        12,
+        13,
+        14,
+        15
       ]
     },
     "icon": {
@@ -69,12 +72,13 @@
           "location",
           "system.device",
           "system.apps",
+          "system.link",
           "system.update",
           "system.plugins"
         ]
       },
       "uniqueItems": true,
-      "maxItems": 12
+      "maxItems": 13
     },
     "settings": {
       "type": "object",

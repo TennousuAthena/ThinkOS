@@ -10,6 +10,7 @@
     {
       "id": "main",
       "title": "@start",
+      "roles": ["home"],
       "view": "views/main.json"
     },
     {

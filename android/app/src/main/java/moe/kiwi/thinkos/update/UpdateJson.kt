@@ -8,14 +8,14 @@ import java.nio.charset.CodingErrorAction
 /** Strict UTF-8 JSON for authenticated update documents and APK-owned keys.
  * Android 8's JSONObject text reader is deliberately permissive; do not use it on wire bytes. */
 internal object UpdateJson {
-    fun read(bytes: ByteArray, maxBytes: Int): JSONObject {
+    fun read(bytes: ByteArray, maxBytes: Int, allowDecimal: Boolean = false): JSONObject {
         require(bytes.isNotEmpty() && bytes.size <= maxBytes) { "Update JSON size rejected" }
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-        return Reader(text).read()
+        return Reader(text, allowDecimal).read()
     }
 
-    private class Reader(private val text: String) {
+    private class Reader(private val text: String, private val allowDecimal: Boolean) {
         private var position = 0
         private var nodes = 0
         fun read(): JSONObject {
@@ -76,7 +76,7 @@ internal object UpdateJson {
             position += token.length
             return value
         }
-        private fun number(): Long {
+        private fun number(): Number {
             val start = position
             if (text[position] == '-') position++
             require(position < text.length) { "Incomplete update integer" }
@@ -84,7 +84,21 @@ internal object UpdateJson {
                 require(text[position] in '1'..'9') { "Invalid update integer" }
                 while (position < text.length && text[position] in '0'..'9') position++
             }
-            require(position == text.length || text[position] !in ".eE") { "Update fields require decimal integer tokens" }
+            if (position < text.length && text[position] in ".eE") {
+                require(allowDecimal) { "Update fields require decimal integer tokens" }
+                fun digits() {
+                    val before = position
+                    while (position < text.length && text[position] in '0'..'9') position++
+                    require(position > before) { "Incomplete JSON number" }
+                }
+                if (text[position] == '.') { position++; digits() }
+                if (position < text.length && text[position] in "eE") {
+                    position++
+                    if (position < text.length && text[position] in "+-") position++
+                    digits()
+                }
+                return text.substring(start, position).toDouble().also { require(it.isFinite()) }
+            }
             return text.substring(start, position).toLongOrNull() ?: throw IllegalArgumentException("Update integer overflow")
         }
         private fun string(): String {

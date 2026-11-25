@@ -1,4 +1,7 @@
 {
+  "link.pair": "Associer un appareil",
+  "link.paired": "Associés",
+  "link.remove": "Supprimer cet appareil ?",
   "name": "Réglages",
   "title": "Réglages",
   "done": "Terminé",
@@ -14,6 +17,8 @@
   "error.order_below": "Doit être inférieur à « {label} »",
   "error.order_above": "Doit être supérieur à « {label} »",
   "reset": "Rétablir les valeurs",
+  "layout.reset": "Rétablir la disposition par défaut",
+  "layout.confirm": "Rétablir la disposition par défaut ?",
   "reset.confirm": "Rétablir les valeurs de cette page ?",
   "about": "À propos",
   "advanced": "Avancé",

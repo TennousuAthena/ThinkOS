@@ -1,4 +1,7 @@
 {
+  "link.pair": "配对新伙伴",
+  "link.paired": "已配对",
+  "link.remove": "移除此伙伴？",
   "name": "设置",
   "title": "设置",
   "done": "完成",
@@ -14,6 +17,8 @@
   "error.order_below": "必须小于“{label}”",
   "error.order_above": "必须大于“{label}”",
   "reset": "恢复默认",
+  "layout.reset": "恢复默认布局",
+  "layout.confirm": "恢复默认布局？",
   "reset.confirm": "恢复这一页的默认设置？",
   "about": "关于本机",
   "advanced": "高级",

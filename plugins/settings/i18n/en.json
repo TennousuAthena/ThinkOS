@@ -1,4 +1,7 @@
 {
+  "link.pair": "Pair a companion",
+  "link.paired": "Paired",
+  "link.remove": "Remove this companion?",
   "name": "Settings",
   "title": "Settings",
   "done": "Done",
@@ -14,6 +17,8 @@
   "error.order_below": "Must be below “{label}”",
   "error.order_above": "Must be above “{label}”",
   "reset": "Restore defaults",
+  "layout.reset": "Restore default layout",
+  "layout.confirm": "Restore the default layout?",
   "reset.confirm": "Restore defaults for this page?",
   "about": "About",
   "advanced": "Advanced",

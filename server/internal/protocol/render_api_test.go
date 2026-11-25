@@ -62,6 +62,18 @@ func TestUpdatePermissionRequiresAPITen(t *testing.T) {
 	}
 }
 
+func TestLinkPermissionRequiresAPIThirteen(t *testing.T) {
+	permissions := []string{"system.link"}
+	if err := ValidatePageRoles(nil, permissions, 13); err != nil {
+		t.Fatal(err)
+	}
+	for api := 1; api < 13; api++ {
+		if err := ValidatePageRoles(nil, permissions, api); err == nil {
+			t.Fatalf("API %d accepted system.link", api)
+		}
+	}
+}
+
 func TestLauncherRoleRequiresAPINineAndDeclaredCapability(t *testing.T) {
 	if err := ValidatePageRoles([]string{"launcher"}, []string{"system.apps"}, 9); err != nil {
 		t.Fatal(err)

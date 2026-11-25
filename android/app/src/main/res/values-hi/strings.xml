@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GENERATED from shared/i18n/system by tools/gen_android_strings.py - DO NOT EDIT -->
 <resources>
+    <string name="setting_section_link">सहयोगी उपकरण</string>
+    <string name="setting_link_enabled">कनेक्शन की अनुमति दें</string>
+    <string name="setting_link_port">पोर्ट</string>
+    <string name="setting_link_storage_reserve_mb">आरक्षित जगह</string>
+    <string name="link_pair">जोड़ें</string>
+    <string name="link_cancel">रद्द करें</string>
+    <string name="link_paired">जोड़े गए</string>
     <string name="app_name">ThinkOS</string>
     <string name="service_channel">डिवाइस चल रहा है</string>
     <string name="service_title">ThinkOS चल रहा है</string>

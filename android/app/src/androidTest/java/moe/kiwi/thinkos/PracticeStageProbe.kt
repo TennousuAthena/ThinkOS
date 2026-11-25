@@ -261,7 +261,10 @@ internal object PracticeStageProbe {
             }
         }
         private val store = Store(DeviceState(attention = Attention.ENGAGED))
-        val router = DeckRouter(isolated, store, onPageEvent = { _, event, _ ->
+        private val layout = moe.kiwi.thinkos.core.DeckLayout(File(prefsDir, "deck.json"),
+            moe.kiwi.thinkos.link.LinkDeckDefaults(listOf("stage-probe.home"), moe.kiwi.thinkos.link.LinkDeckRoles(home = "stage-probe.home")),
+            { page, _ -> page.title }, {})
+        val router = DeckRouter(isolated, store, layout, onPageEvent = { _, event, _ ->
             if (event == "page.leave" && this::stage.isInitialized) stage.setPractice(null, "")
         })
         lateinit var stage: ThinkStage; private set

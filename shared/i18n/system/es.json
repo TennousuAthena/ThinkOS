@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "Dispositivos vinculados",
+  "setting_link_enabled": "Permitir conexiones",
+  "setting_link_port": "Puerto",
+  "setting_link_storage_reserve_mb": "Espacio reservado",
+  "link_pair": "Vincular",
+  "link_cancel": "Cancelar",
+  "link_paired": "Vinculados",
   "app_name": "ThinkOS",
   "service_channel": "Dispositivo en marcha",
   "service_title": "ThinkOS se está ejecutando",

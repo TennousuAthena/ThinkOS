@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "Связанные устройства",
+  "setting_link_enabled": "Разрешить подключения",
+  "setting_link_port": "Порт",
+  "setting_link_storage_reserve_mb": "Резерв места",
+  "link_pair": "Подключить",
+  "link_cancel": "Отмена",
+  "link_paired": "Связанные",
   "app_name": "ThinkOS",
   "service_channel": "Устройство работает",
   "service_title": "ThinkOS работает",

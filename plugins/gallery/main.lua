@@ -182,6 +182,7 @@ tos.on("start",function()
   if localEnabled() then scanTimer=tos.timer.after(.1,function() scanTimer=nil; scan() end) end
 end)
 tos.on("stop",function() stopped=true; scanGeneration=scanGeneration+1; dailyGeneration=dailyGeneration+1; cancelScan(); cancelDaily() end)
+tos.on("library",function(root) if root=="pictures" and localEnabled() then scan() end end)
 tos.on("config",function()
   local changedSource=previousSource~=source(); previousSource=source()
   local changedLocal=changedSource or tos.config.local_dir~=activeDir

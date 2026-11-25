@@ -1,8 +1,8 @@
 {
   "id": "player",
   "name": "@name",
-  "version": "0.6.3",
-  "api": 12,
+  "version": "0.6.5",
+  "api": 14,
   "main": "main.lua",
   "permissions": [
     "media",

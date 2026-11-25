@@ -3,6 +3,7 @@ assert(_VERSION == "Lua 5.4")
 local handlers, state, intercepted, resets, writes, opened = {}, nil, false, {}, {}, {}
 local setupData={pending=false,skipped={}}
 local canSetZone, zonesSet = false, {}
+local layoutConfigured = false
 local powerGuard, powerOffCalls = false, 0
 local updateStatus={silent_install=true}
 local sections = {
@@ -74,6 +75,8 @@ tos={
       assert(key,"a page must not reset unseen settings in its whole scope")
       assert(defaults[scope][key]~=nil);values[scope][key]=defaults[scope][key];resets[#resets+1]={scope,key}
     end,
+    layoutConfigured=function() return layoutConfigured end,
+    resetLayout=function() layoutConfigured=false; return true end,
     about=function() opened[#opened+1]="about" end,
   },
 }
@@ -133,6 +136,32 @@ emit("form.change","location.name",{mode="manual",name="Place",latitude=1,longit
 assert(#zonesSet==1 and zonesSet[1]=="Asia/Tokyo","with the module the system zone follows the chosen place")
 emit("form.change","location.name",{mode="auto"})
 assert(#zonesSet==1,"following the device never sets a zone")
+local function remotePlace(label, mode, name, latitude, longitude, elevation, zone)
+  local writesBefore, screensBefore = #zonesSet, #opened
+  assert(tos.device.canSetTimeZone())
+  local place = {mode=mode,name=name,latitude=assert(tonumber(latitude)),longitude=assert(tonumber(longitude)),
+                 elevation=assert(tonumber(elevation)),timezone=zone}
+  for key,value in pairs(place) do values.system["location."..key]=value end
+  if handlers.location then emit("location") end
+  emit("locale")
+  assert(has("location.name").value==name, label..": stale place on the native settings page")
+  assert(#zonesSet==writesBefore, label..": called the system timezone setter")
+  assert(#opened==screensBefore, label..": opened a device screen")
+  print(label.." | "..mode.." | "..name.." | "..zone.." | system timezone calls="..(#zonesSet-writesBefore))
+end
+print("native picker | Asia/Tokyo | system timezone calls="..#zonesSet)
+if arg[2] then
+  local steps = {"Link search result", "Link manual place", "Link place reset", "Link search result again", "Link scope reset"}
+  assert(#arg==1+6*#steps, "expected six settings for each Link store notification")
+  for index,label in ipairs(steps) do
+    local first = 2 + (index-1)*6
+    remotePlace(label, table.unpack(arg, first, first+5))
+  end
+else
+  remotePlace("remote manual place", "manual", "Paris", 48.86, 2.35, 35, "Europe/Paris")
+  remotePlace("remote place reset", "auto", "", 0, 0, 0, "")
+end
+pass("remote location edits and resets leave the installed timezone updater untouched")
 canSetZone=false
 values.system["display.delay"]=55;values.weather.retry=99
 emit("form.change","reset:page",true)
@@ -148,6 +177,12 @@ emit("form.change","section:system",true)
 emit("form.change","action:about",true);emit("form.change","action:android",true)
 assert(opened[1]=="about" and opened[2]=="settings")
 pass("system actions use public about and Android capabilities")
+assert(not has("action:resetLayout"))
+layoutConfigured=true;emit("link")
+assert(has("action:resetLayout").confirm=="layout.confirm")
+emit("form.change","action:resetLayout",true)
+assert(not layoutConfigured and not has("action:resetLayout"))
+pass("layout reset is a confirmed action only while a local override exists")
 emit("form.change","action:updates",true);assert(opened[3]=="updates")
 pass("system update entry uses the public update capability")
 assert(has("action:components").display=="components.unavailable")

@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GENERATED from shared/i18n/system by tools/gen_android_strings.py - DO NOT EDIT -->
 <resources>
+    <string name="setting_section_link">Связанные устройства</string>
+    <string name="setting_link_enabled">Разрешить подключения</string>
+    <string name="setting_link_port">Порт</string>
+    <string name="setting_link_storage_reserve_mb">Резерв места</string>
+    <string name="link_pair">Подключить</string>
+    <string name="link_cancel">Отмена</string>
+    <string name="link_paired">Связанные</string>
     <string name="app_name">ThinkOS</string>
     <string name="service_channel">Устройство работает</string>
     <string name="service_title">ThinkOS работает</string>

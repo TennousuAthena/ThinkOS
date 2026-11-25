@@ -2,12 +2,13 @@
   "id": "settings",
   "name": "@name",
   "version": "0.1.0",
-  "api": 10,
+  "api": 15,
   "main": "main.lua",
   "permissions": [
     "system.settings",
     "system.device",
     "system.update",
+    "system.link",
     "system.apps"
   ],
   "uses": {"onboarding": {"export": "welcome.setup", "shape": "onboarding/1"}},

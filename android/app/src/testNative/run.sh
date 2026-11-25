@@ -16,7 +16,7 @@ clang -O2 -I"$JAVA_TEST_HOME/include" -I"$JAVA_TEST_HOME/include/darwin" -I"$CPP
 "$TEST_DIR/../../../../tools/tests/iptv_native.sh"
 clang -O2 -I"$CPP_DIR/lua" "$CPP_DIR/lua/lua.c" "$TEST_DIR/feedback_cli.c" $LUA_SOURCES -lm -o "$TEST_TEMP/lua"
 "$TEST_TEMP/lua" "$TEST_DIR/../../../../tools/tests/settings_feedback_test.lua" "$TEST_DIR/../../../../plugins/settings/main.lua"
-"$TEST_TEMP/lua" "$TEST_DIR/../../../../tools/tests/settings_navigation_test.lua" "$TEST_DIR/../../../../plugins/settings/main.lua"
+JAVA_HOME="$JAVA_TEST_HOME" python3 "$TEST_DIR/link_place_timezone.py" "$TEST_TEMP/lua"
 "$TEST_TEMP/lua" "$TEST_DIR/../../../../tools/tests/apps_test.lua" "$TEST_DIR/../../../../plugins/apps/main.lua"
 "$TEST_TEMP/lua" "$TEST_DIR/../../../../tools/tests/welcome_test.lua" "$TEST_DIR/../../../../plugins/welcome/main.lua"
 "$TEST_TEMP/lua" "$TEST_DIR/../../../../tools/tests/panel_test.lua" "$TEST_DIR/../../../../plugins/panel/main.lua"

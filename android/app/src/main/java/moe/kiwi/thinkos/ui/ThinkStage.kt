@@ -350,6 +350,7 @@ class ThinkStage(
         panel.close(false); cancelGesture(); endPanelTouch()
         if (touching) panelTouch = PanelTouch.SWALLOW
     }
+    fun layoutChanged() { clearPrepared(); queuePreview() }
     fun updateCatalog(nextPages: List<PluginPage>, nextWidgets: List<PluginWidget>) {
         clearPrepared()
         pages = nextPages

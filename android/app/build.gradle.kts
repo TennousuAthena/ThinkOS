@@ -145,6 +145,7 @@ if (callProbeEnabled) tasks.matching { it.name.startsWith("merge") && it.name.en
     .configureEach { dependsOn(prepareCallProbeAar) }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     if (callProbeEnabled) add("androidTestImplementation",
         files(callProbeDirectory.map { it.file("aar/webrtc-call-probe.aar") }).builtBy(prepareCallProbeAar))
     // Native code in this APK is restricted to armeabi-v7a.
@@ -200,6 +201,10 @@ val syncSettingsSchema by tasks.registering(Sync::class) {
     into("build/generated/shared-assets/settings")
 }
 // Keep the APK's legal texts byte-for-byte identical to the repository originals.
+val syncDeck by tasks.registering(Sync::class) {
+    from("../../shared/deck") { include("defaults.json") }
+    into("build/generated/shared-assets/deck")
+}
 val syncLegal by tasks.registering(Sync::class) {
     from("../..") { include("LICENSE", "LICENSE-GPL-3.0.md", "LICENSE-APACHE-2.0.txt", "LICENSE-MPL-2.0.txt", "THIRD_PARTY_NOTICES.md") }
     into("build/generated/shared-assets/legal")
@@ -226,5 +231,5 @@ val generateRegistryFixtureAssets by tasks.registering(Exec::class) {
 }
 tasks.matching { it.name == "mergeRegFixtureAssets" }.configureEach { dependsOn(generateRegistryFixtureAssets) }
 tasks.named("preBuild") {
-    dependsOn(generatePluginSchema, packagePlugins, syncTzdata, syncSettingsSchema, syncLegal, checkRegistryFixtureTrustIsolation)
+    dependsOn(generatePluginSchema, packagePlugins, syncTzdata, syncSettingsSchema, syncDeck, syncLegal, checkRegistryFixtureTrustIsolation)
 }

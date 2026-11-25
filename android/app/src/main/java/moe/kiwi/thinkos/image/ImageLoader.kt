@@ -44,6 +44,18 @@ internal class ImageLoader(context: Context, private val owner: (String) -> Imag
     }
     fun grant(id: String) = owner(id)
 
+    fun currentOriginal(id: String, src: String, maximum: Int): ByteArray? {
+        val grant = owner(id) ?: return null
+        fun bounded(stream: InputStream) = stream.use { readBounded(it, maximum) }
+        val bytes = when (val source = ImageSource.parse(src, grant.permissions)) {
+            is ImageSource.Asset -> bounded(PluginFiles.resolve(grant.directory, source.path).inputStream())
+            is ImageSource.Local -> bounded(android.os.ParcelFileDescriptor.AutoCloseInputStream(LibraryAccess(app).openAuthorized(source.path)))
+            is ImageSource.Remote -> cache.cached(source.url)?.use { bounded(it.file.inputStream()) }
+            is ImageSource.AppIcon -> null
+        }
+        return bytes.takeIf { owner(id) === grant }
+    }
+
     fun load(id: String, src: String, width: Int, height: Int, result: (Result<LoadedImage>) -> Unit): Future<*> {
         val grant = owner(id)
         val job = ImageRequest()
@@ -159,14 +171,14 @@ internal class ImageLoader(context: Context, private val owner: (String) -> Imag
         override fun get(timeout: Long, unit: TimeUnit) { result.get(timeout, unit) }
     }
 
-    private fun readBounded(input: InputStream): ByteArray {
+    private fun readBounded(input: InputStream, maximum: Int = 8 * 1024 * 1024): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(16 * 1024)
         while (true) {
             check(!Thread.currentThread().isInterrupted)
             val count = input.read(buffer)
             if (count < 0) break
-            require(out.size() + count <= 8 * 1024 * 1024) { "Image file exceeds 8 MiB" }
+            require(out.size() + count <= maximum) { "Image file exceeds limit" }
             out.write(buffer, 0, count)
         }
         return out.toByteArray()

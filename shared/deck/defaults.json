@@ -1,0 +1,16 @@
+{
+  "order": [
+    "home.main",
+    "clock.face",
+    "aero.main",
+    "gallery.slideshow",
+    "tiles.apps",
+    "tiles.main",
+    "weather.detail"
+  ],
+  "roles": {
+    "home": "home.main",
+    "ambient": "home.main",
+    "sleep": "clock.face"
+  }
+}

@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "منسلک آلات",
+  "setting_link_enabled": "کنکشن کی اجازت دیں",
+  "setting_link_port": "پورٹ",
+  "setting_link_storage_reserve_mb": "محفوظ جگہ",
+  "link_pair": "جوڑیں",
+  "link_cancel": "منسوخ کریں",
+  "link_paired": "منسلک آلات",
   "app_name": "ThinkOS",
   "service_channel": "ڈیوائس چل رہی ہے",
   "service_title": "ThinkOS چل رہا ہے",

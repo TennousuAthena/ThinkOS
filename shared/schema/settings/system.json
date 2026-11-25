@@ -28,6 +28,11 @@
       "icon": "cast"
     },
     {
+      "id": "link",
+      "label": "@setting.section.link",
+      "icon": "wifi"
+    },
+    {
       "id": "system",
       "label": "@setting.section.system",
       "icon": "sliders-horizontal"
@@ -620,22 +625,33 @@
       "level": "hidden",
       "section": "display"
     },
-    "server.url": {
-      "type": "text",
-      "label": "@setting.server.url",
-      "default": "",
-      "maxLength": 200,
-      "level": "hidden",
-      "section": "system"
+    "link.enabled": {
+      "type": "bool",
+      "label": "@setting.link.enabled",
+      "default": false,
+      "level": "normal",
+      "section": "link"
     },
-    "server.token": {
-      "type": "text",
-      "label": "@setting.server.token",
-      "default": "",
-      "maxLength": 128,
-      "secret": true,
-      "level": "hidden",
-      "section": "system"
+    "link.port": {
+      "type": "number",
+      "label": "@setting.link.port",
+      "default": 8766,
+      "min": 1,
+      "max": 65535,
+      "step": 1,
+      "level": "advanced",
+      "section": "link"
+    },
+    "link.storage_reserve_mb": {
+      "type": "number",
+      "label": "@setting.link.storage_reserve_mb",
+      "default": 1024,
+      "min": 0,
+      "max": 65536,
+      "step": 1,
+      "level": "advanced",
+      "unit": "MiB",
+      "section": "link"
     },
     "location.mode": {
       "type": "choice",

@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "ThinkOS 伙伴",
+  "setting_link_enabled": "启用伙伴连接",
+  "setting_link_port": "端口",
+  "setting_link_storage_reserve_mb": "保留空间",
+  "link_pair": "配对",
+  "link_cancel": "取消",
+  "link_paired": "已配对",
   "app_name": "ThinkOS",
   "service_channel": "设备运行",
   "service_title": "ThinkOS 正在运行",
