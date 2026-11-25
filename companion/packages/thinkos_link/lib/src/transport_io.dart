@@ -159,7 +159,12 @@ final class _NativeTransport implements LinkTransport {
     }
     if (body != null) {
       final data = utf8.encode(jsonEncode(body));
-      if (data.length > LinkLimits.jsonBytes) {
+      final limit =
+          method == 'POST' &&
+              const {'restore', 'restore/preview'}.contains(route)
+          ? LinkLimits.backupBytes
+          : LinkLimits.jsonBytes;
+      if (data.length > limit) {
         req.abort();
         throw const LinkProblem('too_large');
       }

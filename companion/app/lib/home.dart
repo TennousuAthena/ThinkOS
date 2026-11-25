@@ -5,6 +5,7 @@ import 'package:thinkos_link/thinkos_link.dart';
 
 import 'detail.dart';
 import 'devices.dart';
+import 'management_page.dart';
 import 'pair.dart';
 
 class CompanionHome extends StatefulWidget {
@@ -108,11 +109,44 @@ class _CompanionHomeState extends State<CompanionHome> {
                     ListTile(
                       selected: wide && selected == device.id,
                       leading: const Icon(Icons.speaker_group_outlined),
-                      title: Text(device.name),
-                      subtitle: Text(
-                        device.revoked
-                            ? problem(const LinkProblem('unauthorized'))
-                            : devices.summaries[device.id] ?? '正在检查连接',
+                      title: Text(
+                        device.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            device.revoked
+                                ? problem(const LinkProblem('unauthorized'))
+                                : devices.summaries[device.id] ?? '正在检查连接',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (!device.revoked &&
+                              device.role == 'owner' &&
+                              devices.updateBadges[device.id] != null)
+                            ActionChip(
+                              key: ValueKey('update-badge-${device.id}'),
+                              avatar: const Icon(
+                                Icons.system_update_alt,
+                                size: 16,
+                              ),
+                              label: Text(devices.updateBadges[device.id]!),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ManagementPage(
+                                    devices,
+                                    device.id,
+                                    ManagementSection.update,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       onTap: () => setState(() => selected = device.id),
                     ),
@@ -138,7 +172,7 @@ class _CompanionHomeState extends State<CompanionHome> {
         if (!wide) return list;
         return Row(
           children: [
-            SizedBox(width: 304, child: list),
+            SizedBox(width: 304, child: ScaffoldMessenger(child: list)),
             const VerticalDivider(width: 1),
             Expanded(
               child:

@@ -9,6 +9,7 @@ import 'transport_stub.dart' if (dart.library.io) 'transport_io.dart';
 part 'files.dart';
 part 'settings.dart';
 part 'deck.dart';
+part 'management.dart';
 
 final class ThinkosLink {
   ThinkosLink(this.address, {String? expectedFingerprint, this.token})
@@ -26,6 +27,9 @@ final class ThinkosLink {
 
   final _deckChanges = StreamController<LinkDeckEvent>.broadcast();
   Stream<LinkDeckEvent> get deckChanges => _deckChanges.stream;
+
+  final _management = StreamController<Map<String, Object?>>.broadcast();
+  Stream<Map<String, Object?>> get managementChanges => _management.stream;
 
   static Future<({ThinkosLink client, LinkDevice device})> reconnect({
     required String deviceId,
@@ -75,6 +79,7 @@ final class ThinkosLink {
     String? language,
     String? revision,
     int? maximum,
+    Map<String, String>? query,
   }) async {
     if (authenticated && token == null)
       throw const LinkProblem('unauthorized', status: 401);
@@ -87,6 +92,7 @@ final class ThinkosLink {
       ifMatch: revision,
       language: language,
       maximum: maximum,
+      query: query,
     );
     if (result.status == 204) return {};
     final value = jsonDecode(utf8.decode(result.bytes));
@@ -99,7 +105,12 @@ final class ThinkosLink {
         retryAfterMs: error.retryAfterMs,
         rev: error.rev,
         fields: error.fields ?? const [],
-        problems: error.problems ?? const [],
+        problems: [
+          for (final item in error.problems ?? const <LinkFailureProblem>[])
+            LinkDeckProblem(key: item.key, reason: item.reason),
+        ],
+        offer: error.offer,
+        reason: error.reason,
       );
     }
     return value;
@@ -243,6 +254,12 @@ final class ThinkosLink {
         await for (final event in transport.events(ticket.ticket)) {
           if (const {'library', 'album', 'transfer'}.contains(event['type'])) {
             if (!_mediaChanges.isClosed) _mediaChanges.add(event);
+          } else if (const {
+            'plugin',
+            'plugins',
+            'update',
+          }.contains(event['type'])) {
+            if (!_management.isClosed) _management.add(event);
           } else if (event['type'] == 'deck') {
             if (!_deckChanges.isClosed)
               _deckChanges.add(LinkDeckEvent.fromJson(event));
@@ -292,6 +309,7 @@ final class ThinkosLink {
     _mediaChanges.close();
     _settingsChanges.close();
     _deckChanges.close();
+    _management.close();
   }
 }
 

@@ -7,6 +7,7 @@ import 'package:thinkos_link/thinkos_link.dart';
 import 'devices.dart';
 import 'deck_page.dart';
 import 'media_page.dart';
+import 'management_page.dart';
 import 'settings_page.dart';
 
 class DevicePage extends StatefulWidget {
@@ -354,6 +355,28 @@ class _DevicePageState extends State<DevicePage> {
                             )
                           : null,
                     ),
+                  if (widget.devices.saved[widget.id]?.role == 'owner')
+                    for (final section in ManagementSection.values)
+                      if (info?.features.contains(section.name) == true)
+                        ListTile(
+                          key: ValueKey('management-${section.name}'),
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(section.icon),
+                          title: Text(section.title),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: enabled
+                              ? () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ManagementPage(
+                                      widget.devices,
+                                      widget.id,
+                                      section,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
                   if (can('display.brightness'))
                     Slider(
                       value:

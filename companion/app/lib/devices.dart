@@ -5,11 +5,12 @@ import 'dart:io' show InternetAddress, Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:nsd/nsd.dart' as nsd;
-import 'package:thinkos_link/thinkos_link.dart';
+import 'package:thinkos_link/thinkos_link.dart' hide LinkDiagnostics;
 
 import 'media_tasks.dart';
 import 'link_diagnostics.dart';
 import 'mac_discovery.dart';
+import 'management_files.dart';
 
 String get platformName =>
     kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
@@ -20,6 +21,37 @@ String get clientLabel => switch (platformName) {
   'windows' => 'Windows 伙伴',
   _ => '伙伴',
 };
+
+String updatePhase(Object? phase) => switch (phase) {
+  'idle' => '待检查',
+  'checking' => '正在检查',
+  'available' => '有可用更新',
+  'paused' => '下载已暂停',
+  'downloading' => '正在下载',
+  'ready' => '已下载',
+  'installing' => '正在安装',
+  'failed' => '更新失败',
+  'up_to_date' => '已是最新',
+  'unavailable' => '更新不可用',
+  _ => '更新状态未知',
+};
+
+String managementProblem(Object error) {
+  if (error is! LinkProblem) return problem(error);
+  return switch (error.code) {
+    'busy' => '设备正在安装另一个插件，请稍后重试。',
+    'not_removable' => '设备不允许修改此插件。',
+    'unavailable' => '设备暂时无法完成此操作。',
+    'plugin_rejected' => '设备拒绝安装：${error.reason ?? error.code}',
+    'invalid_backup' => [
+      '备份无效',
+      for (final issue in error.problems)
+        '${issue.key ?? '备份'} · ${issue.reason}',
+    ].join('\n'),
+    'too_large' => '数据超过了设备允许的大小。',
+    _ => problem(error),
+  };
+}
 
 String problem(Object error) {
   if (error is FormatException) return error.message;
@@ -90,6 +122,8 @@ final class Nearby {
 }
 
 class Devices extends ChangeNotifier {
+  Devices({this.managementFiles = const ManagementFiles()});
+  final ManagementFiles managementFiles;
   final _diagnostics = LinkDiagnostics();
   static const _appleCredentialService = 'moe.kiwi.thinkosCompanion.pairing';
   static const storage = FlutterSecureStorage(
@@ -120,7 +154,20 @@ class Devices extends ChangeNotifier {
   bool refreshing = false;
   bool _checking = false;
   final summaries = <String, String>{};
-  final _versions = <String, String>{};
+  final descriptions = <String, LinkDevice>{};
+  final updateBadges = <String, String>{};
+
+  void updateBadge(SavedDevice record, String label) {
+    if (_disposed ||
+        saved[record.id]?.token != record.token ||
+        saved[record.id]?.revoked != false ||
+        updateBadges[record.id] == label) {
+      return;
+    }
+    updateBadges[record.id] = label;
+    notifyListeners();
+  }
+
   Timer? _timer;
   Future<void> _writes = Future.value();
 
@@ -195,7 +242,7 @@ class Devices extends ChangeNotifier {
     if (!_disposed) {
       _timer ??= Timer.periodic(
         const Duration(seconds: 30),
-        (_) => _checkSaved(),
+        (_) => refreshSummaries(),
       );
     }
   }
@@ -242,7 +289,7 @@ class Devices extends ChangeNotifier {
       refreshing = false;
       if (!_disposed) {
         notifyListeners();
-        unawaited(_checkSaved());
+        unawaited(refreshSummaries());
       }
     }
   }
@@ -291,11 +338,11 @@ class Devices extends ChangeNotifier {
     }
     if (!_disposed) {
       notifyListeners();
-      unawaited(_checkSaved());
+      unawaited(refreshSummaries());
     }
   }
 
-  Future<void> _checkSaved() async {
+  Future<void> refreshSummaries() async {
     if (_checking || _disposed) return;
     _checking = true;
     try {
@@ -303,6 +350,7 @@ class Devices extends ChangeNotifier {
         if (_disposed) break;
         ThinkosLink? link;
         String label;
+        String? badge;
         try {
           link = await connect(item);
           final state = await link.state();
@@ -312,10 +360,21 @@ class Devices extends ChangeNotifier {
           label = [
             '在线',
             mode,
-            if (_versions[item.id] != null) _versions[item.id]!,
+            if (descriptions[item.id] case final info?) info.apk.version,
             if (state.media case final media? when media.title.isNotEmpty)
               media.title,
           ].join(' · ');
+          if (item.role == 'owner' &&
+              descriptions[item.id]?.features.contains('update') == true) {
+            try {
+              badge = updatePhase((await link.updateStatus())['phase']);
+            } on LinkProblem catch (error) {
+              if (error.status == 401) rethrow;
+              if (error.status != 403 && error.status != 404) badge = '更新状态未知';
+            } catch (_) {
+              badge = '更新状态未知';
+            }
+          }
         } catch (error) {
           if (error is LinkProblem && error.status == 401 && !item.revoked) {
             try {
@@ -330,14 +389,22 @@ class Devices extends ChangeNotifier {
                       error.code == 'certificate_changed' ||
                       error.code == 'identity_changed')
               ? problem(error)
-              : '离线';
+              : [
+                  '离线',
+                  if (descriptions[item.id] case final info?) info.apk.version,
+                ].join(' · ');
         } finally {
           link?.close();
         }
         if (!_disposed &&
             saved[item.id]?.token == item.token &&
-            summaries[item.id] != label) {
+            (summaries[item.id] != label || updateBadges[item.id] != badge)) {
           summaries[item.id] = label;
+          if (badge == null) {
+            updateBadges.remove(item.id);
+          } else {
+            updateBadges[item.id] = badge;
+          }
           notifyListeners();
         }
       }
@@ -373,7 +440,7 @@ class Devices extends ChangeNotifier {
       grant.role,
     );
     await _update((next) => next[item.id] = item);
-    unawaited(_checkSaved());
+    unawaited(refreshSummaries());
   }
 
   Future<ThinkosLink> connect(SavedDevice item) async {
@@ -395,7 +462,7 @@ class Devices extends ChangeNotifier {
       if (saved[item.id]?.token != item.token) {
         throw const LinkProblem('unauthorized', status: 401);
       }
-      _versions[item.id] = result.device.apk.version;
+      descriptions[item.id] = result.device;
       if (address.toString() != item.address.toString() || name != item.name) {
         await _update((next) {
           if (next[item.id]?.token == item.token &&
@@ -421,7 +488,8 @@ class Devices extends ChangeNotifier {
   Future<void> forget(String id) async {
     await _update((next) => next.remove(id));
     summaries.remove(id);
-    _versions.remove(id);
+    descriptions.remove(id);
+    updateBadges.remove(id);
   }
 
   Future<void> markRevoked(SavedDevice item) async {

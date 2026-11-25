@@ -27,6 +27,8 @@ abstract final class LinkLimits {
   static const int activeTransfers = 2;
   static const int albumItems = 300;
   static const int libraryPage = 200;
+  static const int backupBytes = 1048576;
+  static const int diagnosticsBytes = 262144;
 }
 
 final class LinkDeckRoles {
@@ -775,6 +777,20 @@ final class LinkDeckEvent {
   };
 }
 
+final class LinkFailureProblem {
+  final String? key;
+  final String reason;
+  const LinkFailureProblem({this.key, required this.reason});
+  factory LinkFailureProblem.fromJson(Map<String, Object?> json) => LinkFailureProblem(
+    key: json.containsKey("key") ? wireString(json["key"], maxBytes: 128) : null,
+    reason: wireString(json["reason"], maxBytes: 128),
+  );
+  Map<String, Object?> toJson() => {
+    if (key != null) "key": key,
+    "reason": reason,
+  };
+}
+
 final class LinkErrorDetail {
   final String code;
   final String message;
@@ -784,8 +800,10 @@ final class LinkErrorDetail {
   final int? received;
   final String? rev;
   final List<LinkSettingIssue>? fields;
-  final List<LinkDeckProblem>? problems;
-  const LinkErrorDetail({required this.code, required this.message, this.retryAfterMs, this.min, this.max, this.received, this.rev, this.fields, this.problems});
+  final List<LinkFailureProblem>? problems;
+  final String? reason;
+  final Map<String, Object?>? offer;
+  const LinkErrorDetail({required this.code, required this.message, this.retryAfterMs, this.min, this.max, this.received, this.rev, this.fields, this.problems, this.reason, this.offer});
   factory LinkErrorDetail.fromJson(Map<String, Object?> json) => LinkErrorDetail(
     code: wireString(json["code"], minimum: 1),
     message: wireString(json["message"]),
@@ -795,7 +813,9 @@ final class LinkErrorDetail {
     received: json.containsKey("received") ? wireInt(json["received"], 0) : null,
     rev: json.containsKey("rev") ? wireString(json["rev"], minimum: 1, maxBytes: 64) : null,
     fields: json.containsKey("fields") ? wireList(json["fields"], null, (item) => LinkSettingIssue.fromJson(wireObject(item))) : null,
-    problems: json.containsKey("problems") ? wireList(json["problems"], null, (item) => LinkDeckProblem.fromJson(wireObject(item))) : null,
+    problems: json.containsKey("problems") ? wireList(json["problems"], null, (item) => LinkFailureProblem.fromJson(wireObject(item))) : null,
+    reason: json.containsKey("reason") ? wireString(json["reason"], maxBytes: 128) : null,
+    offer: json.containsKey("offer") ? wireObject(json["offer"]) : null,
   );
   Map<String, Object?> toJson() => {
     "code": code,
@@ -807,6 +827,8 @@ final class LinkErrorDetail {
     if (rev != null) "rev": rev,
     if (fields != null) "fields": fields?.map((item) => item.toJson()).toList(),
     if (problems != null) "problems": problems?.map((item) => item.toJson()).toList(),
+    if (reason != null) "reason": reason,
+    if (offer != null) "offer": offer,
   };
 }
 
@@ -1227,5 +1249,426 @@ final class LinkAlbumEvent {
     "type": type,
     "albumId": albumId,
     "rev": rev,
+  };
+}
+
+final class LinkPluginConsent {
+  final String commit;
+  final List<String> permissions;
+  final String repo;
+  final String tier;
+  const LinkPluginConsent({required this.commit, required this.permissions, required this.repo, required this.tier});
+  factory LinkPluginConsent.fromJson(Map<String, Object?> json) => LinkPluginConsent(
+    commit: wireString(json["commit"], maxBytes: 64),
+    permissions: wireList(json["permissions"], 64, (item) => wireString(item, maxBytes: 128)),
+    repo: wireString(json["repo"], minimum: 1, maxBytes: 256),
+    tier: wireString(json["tier"], minimum: 1, maxBytes: 40),
+  );
+  Map<String, Object?> toJson() => {
+    "commit": commit,
+    "permissions": permissions,
+    "repo": repo,
+    "tier": tier,
+  };
+}
+
+final class LinkPluginInstall {
+  final LinkPluginConsent? consent;
+  const LinkPluginInstall({this.consent});
+  factory LinkPluginInstall.fromJson(Map<String, Object?> json) => LinkPluginInstall(
+    consent: json.containsKey("consent") ? LinkPluginConsent.fromJson(wireObject(json["consent"])) : null,
+  );
+  Map<String, Object?> toJson() => {
+    if (consent != null) "consent": consent?.toJson(),
+  };
+}
+
+final class LinkPluginAuto {
+  final bool on;
+  const LinkPluginAuto({required this.on});
+  factory LinkPluginAuto.fromJson(Map<String, Object?> json) => LinkPluginAuto(
+    on: wireBool(json["on"]),
+  );
+  Map<String, Object?> toJson() => {
+    "on": on,
+  };
+}
+
+final class LinkPluginVersion {
+  final String version;
+  const LinkPluginVersion({required this.version});
+  factory LinkPluginVersion.fromJson(Map<String, Object?> json) => LinkPluginVersion(
+    version: wireString(json["version"], maxBytes: 64),
+  );
+  Map<String, Object?> toJson() => {
+    "version": version,
+  };
+}
+
+final class LinkPluginItem {
+  final String id;
+  final String name;
+  final String version;
+  final String source;
+  final bool removable;
+  final bool? autoUpdate;
+  final List<String> pages;
+  final List<String> permissions;
+  final LinkPluginVersion? update;
+  const LinkPluginItem({required this.id, required this.name, required this.version, required this.source, required this.removable, this.autoUpdate, required this.pages, required this.permissions, this.update});
+  factory LinkPluginItem.fromJson(Map<String, Object?> json) => LinkPluginItem(
+    id: wireString(json["id"], pattern: r'^[a-z][a-z0-9-]{0,63}$'),
+    name: wireString(json["name"], maxBytes: 512),
+    version: wireString(json["version"], maxBytes: 64),
+    source: wireString(json["source"], allowed: const {"builtin", "registry", "local"}),
+    removable: wireBool(json["removable"]),
+    autoUpdate: json.containsKey("autoUpdate") ? wireBool(json["autoUpdate"]) : null,
+    pages: wireList(json["pages"], 256, (item) => wireString(item, maxBytes: 128)),
+    permissions: wireList(json["permissions"], 128, (item) => wireString(item, maxBytes: 128)),
+    update: json.containsKey("update") ? LinkPluginVersion.fromJson(wireObject(json["update"])) : null,
+  );
+  Map<String, Object?> toJson() => {
+    "id": id,
+    "name": name,
+    "version": version,
+    "source": source,
+    "removable": removable,
+    if (autoUpdate != null) "autoUpdate": autoUpdate,
+    "pages": pages,
+    "permissions": permissions,
+    if (update != null) "update": update?.toJson(),
+  };
+}
+
+final class LinkPluginList {
+  final String rev;
+  final List<LinkPluginItem> items;
+  const LinkPluginList({required this.rev, required this.items});
+  factory LinkPluginList.fromJson(Map<String, Object?> json) => LinkPluginList(
+    rev: wireString(json["rev"], maxBytes: 128),
+    items: wireList(json["items"], 512, (item) => LinkPluginItem.fromJson(wireObject(item))),
+  );
+  Map<String, Object?> toJson() => {
+    "rev": rev,
+    "items": items.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LinkPluginCatalog {
+  final List<Map<String, Object?>> items;
+  final int total;
+  final int offset;
+  final bool configured;
+  final bool refreshing;
+  final String? error;
+  final bool expired;
+  const LinkPluginCatalog({required this.items, required this.total, required this.offset, required this.configured, required this.refreshing, required this.error, required this.expired});
+  factory LinkPluginCatalog.fromJson(Map<String, Object?> json) => LinkPluginCatalog(
+    items: wireList(json["items"], 50, (item) => wireObject(item)),
+    total: wireInt(json["total"], 0),
+    offset: wireInt(json["offset"], 0),
+    configured: wireBool(json["configured"]),
+    refreshing: wireBool(json["refreshing"]),
+    error: wireNullable(wireField(json, "error"), (item) => wireString(item, maxBytes: 1024)),
+    expired: wireBool(json["expired"]),
+  );
+  Map<String, Object?> toJson() => {
+    "items": items,
+    "total": total,
+    "offset": offset,
+    "configured": configured,
+    "refreshing": refreshing,
+    "error": error,
+    "expired": expired,
+  };
+}
+
+final class LinkPluginProgress {
+  final String type;
+  final String id;
+  final String state;
+  final String? error;
+  const LinkPluginProgress({required this.type, required this.id, required this.state, this.error});
+  factory LinkPluginProgress.fromJson(Map<String, Object?> json) => LinkPluginProgress(
+    type: wireString(json["type"], allowed: const {"plugin"}),
+    id: wireString(json["id"], pattern: r'^[a-z][a-z0-9-]{0,63}$'),
+    state: wireString(json["state"], allowed: const {"installing", "installed", "failed"}),
+    error: json.containsKey("error") ? wireString(json["error"], maxBytes: 128) : null,
+  );
+  Map<String, Object?> toJson() => {
+    "type": type,
+    "id": id,
+    "state": state,
+    if (error != null) "error": error,
+  };
+}
+
+final class LinkPluginsEvent {
+  final String type;
+  final String rev;
+  const LinkPluginsEvent({required this.type, required this.rev});
+  factory LinkPluginsEvent.fromJson(Map<String, Object?> json) => LinkPluginsEvent(
+    type: wireString(json["type"], allowed: const {"plugins"}),
+    rev: wireString(json["rev"], maxBytes: 128),
+  );
+  Map<String, Object?> toJson() => {
+    "type": type,
+    "rev": rev,
+  };
+}
+
+final class LinkUpdateEvent {
+  final String type;
+  const LinkUpdateEvent({required this.type});
+  factory LinkUpdateEvent.fromJson(Map<String, Object?> json) => LinkUpdateEvent(
+    type: wireString(json["type"], allowed: const {"update"}),
+  );
+  Map<String, Object?> toJson() => {
+    "type": type,
+  };
+}
+
+final class LinkInstallAccepted {
+  final String state;
+  const LinkInstallAccepted({required this.state});
+  factory LinkInstallAccepted.fromJson(Map<String, Object?> json) => LinkInstallAccepted(
+    state: wireString(json["state"], allowed: const {"installing"}),
+  );
+  Map<String, Object?> toJson() => {
+    "state": state,
+  };
+}
+
+final class LinkBackupSettings {
+  final Map<String, Object?> system;
+  final Map<String, Object?> plugins;
+  const LinkBackupSettings({required this.system, required this.plugins});
+  factory LinkBackupSettings.fromJson(Map<String, Object?> json) => LinkBackupSettings(
+    system: wireObject(json["system"]),
+    plugins: wireObject(json["plugins"]),
+  );
+  Map<String, Object?> toJson() => {
+    "system": system,
+    "plugins": plugins,
+  };
+}
+
+final class LinkBackupPlugin {
+  final String id;
+  final String version;
+  final String repo;
+  final String commit;
+  const LinkBackupPlugin({required this.id, required this.version, required this.repo, required this.commit});
+  factory LinkBackupPlugin.fromJson(Map<String, Object?> json) => LinkBackupPlugin(
+    id: wireString(json["id"], pattern: r'^[a-z][a-z0-9-]{0,63}$'),
+    version: wireString(json["version"], maxBytes: 64),
+    repo: wireString(json["repo"], maxBytes: 256),
+    commit: wireString(json["commit"], maxBytes: 64),
+  );
+  Map<String, Object?> toJson() => {
+    "id": id,
+    "version": version,
+    "repo": repo,
+    "commit": commit,
+  };
+}
+
+final class LinkBackup {
+  final String format;
+  final int version;
+  final String model;
+  final int api;
+  final LinkBackupSettings settings;
+  final LinkDeckConfig? deck;
+  final List<LinkBackupPlugin> plugins;
+  const LinkBackup({required this.format, required this.version, required this.model, required this.api, required this.settings, this.deck, required this.plugins});
+  factory LinkBackup.fromJson(Map<String, Object?> json) => LinkBackup(
+    format: wireString(json["format"], allowed: const {"thinkos-backup"}),
+    version: wireInt(json["version"], 1, 1),
+    model: wireString(json["model"], maxBytes: 128),
+    api: wireInt(json["api"], 0),
+    settings: LinkBackupSettings.fromJson(wireObject(json["settings"])),
+    deck: json.containsKey("deck") ? wireNullable(json["deck"], (item) => LinkDeckConfig.fromJson(wireObject(item))) : null,
+    plugins: wireList(json["plugins"], 256, (item) => LinkBackupPlugin.fromJson(wireObject(item))),
+  );
+  Map<String, Object?> toJson() => {
+    "format": format,
+    "version": version,
+    "model": model,
+    "api": api,
+    "settings": settings.toJson(),
+    if (deck != null) "deck": deck?.toJson(),
+    "plugins": plugins.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LinkRestoreRequest {
+  final String planId;
+  final LinkBackup backup;
+  const LinkRestoreRequest({required this.planId, required this.backup});
+  factory LinkRestoreRequest.fromJson(Map<String, Object?> json) => LinkRestoreRequest(
+    planId: wireString(json["planId"], pattern: r'^[a-f0-9]{64}$'),
+    backup: LinkBackup.fromJson(wireObject(json["backup"])),
+  );
+  Map<String, Object?> toJson() => {
+    "planId": planId,
+    "backup": backup.toJson(),
+  };
+}
+
+final class LinkSettingChange {
+  final String scope;
+  final String key;
+  final Object? from;
+  final Object? to;
+  const LinkSettingChange({required this.scope, required this.key, required this.from, required this.to});
+  factory LinkSettingChange.fromJson(Map<String, Object?> json) => LinkSettingChange(
+    scope: wireString(json["scope"], maxBytes: 128),
+    key: wireString(json["key"], maxBytes: 128),
+    from: json["from"],
+    to: json["to"],
+  );
+  Map<String, Object?> toJson() => {
+    "scope": scope,
+    "key": key,
+    "from": from,
+    "to": to,
+  };
+}
+
+final class LinkRestoreRejected {
+  final String scope;
+  final String key;
+  final String reason;
+  const LinkRestoreRejected({required this.scope, required this.key, required this.reason});
+  factory LinkRestoreRejected.fromJson(Map<String, Object?> json) => LinkRestoreRejected(
+    scope: wireString(json["scope"], maxBytes: 128),
+    key: wireString(json["key"], maxBytes: 128),
+    reason: wireString(json["reason"], maxBytes: 128),
+  );
+  Map<String, Object?> toJson() => {
+    "scope": scope,
+    "key": key,
+    "reason": reason,
+  };
+}
+
+final class LinkRestoreSettings {
+  final List<LinkSettingChange> changes;
+  final List<LinkRestoreRejected> rejected;
+  const LinkRestoreSettings({required this.changes, required this.rejected});
+  factory LinkRestoreSettings.fromJson(Map<String, Object?> json) => LinkRestoreSettings(
+    changes: wireList(json["changes"], 8192, (item) => LinkSettingChange.fromJson(wireObject(item))),
+    rejected: wireList(json["rejected"], 8192, (item) => LinkRestoreRejected.fromJson(wireObject(item))),
+  );
+  Map<String, Object?> toJson() => {
+    "changes": changes.map((item) => item.toJson()).toList(),
+    "rejected": rejected.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LinkRestoreDeck {
+  final bool change;
+  final List<LinkDeckProblem> problems;
+  const LinkRestoreDeck({required this.change, required this.problems});
+  factory LinkRestoreDeck.fromJson(Map<String, Object?> json) => LinkRestoreDeck(
+    change: wireBool(json["change"]),
+    problems: wireList(json["problems"], 128, (item) => LinkDeckProblem.fromJson(wireObject(item))),
+  );
+  Map<String, Object?> toJson() => {
+    "change": change,
+    "problems": problems.map((item) => item.toJson()).toList(),
+  };
+}
+
+final class LinkMissingPlugin {
+  final String id;
+  final String version;
+  final bool offer;
+  const LinkMissingPlugin({required this.id, required this.version, required this.offer});
+  factory LinkMissingPlugin.fromJson(Map<String, Object?> json) => LinkMissingPlugin(
+    id: wireString(json["id"], pattern: r'^[a-z][a-z0-9-]{0,63}$'),
+    version: wireString(json["version"], maxBytes: 64),
+    offer: wireBool(json["offer"]),
+  );
+  Map<String, Object?> toJson() => {
+    "id": id,
+    "version": version,
+    "offer": offer,
+  };
+}
+
+final class LinkRestorePlugins {
+  final List<LinkMissingPlugin> missing;
+  final List<String> installed;
+  const LinkRestorePlugins({required this.missing, required this.installed});
+  factory LinkRestorePlugins.fromJson(Map<String, Object?> json) => LinkRestorePlugins(
+    missing: wireList(json["missing"], 256, (item) => LinkMissingPlugin.fromJson(wireObject(item))),
+    installed: wireList(json["installed"], 256, (item) => wireString(item, pattern: r'^[a-z][a-z0-9-]{0,63}$')),
+  );
+  Map<String, Object?> toJson() => {
+    "missing": missing.map((item) => item.toJson()).toList(),
+    "installed": installed,
+  };
+}
+
+final class LinkRestorePlan {
+  final String planId;
+  final LinkRestoreSettings settings;
+  final LinkRestoreDeck deck;
+  final LinkRestorePlugins plugins;
+  const LinkRestorePlan({required this.planId, required this.settings, required this.deck, required this.plugins});
+  factory LinkRestorePlan.fromJson(Map<String, Object?> json) => LinkRestorePlan(
+    planId: wireString(json["planId"], pattern: r'^[a-f0-9]{64}$'),
+    settings: LinkRestoreSettings.fromJson(wireObject(json["settings"])),
+    deck: LinkRestoreDeck.fromJson(wireObject(json["deck"])),
+    plugins: LinkRestorePlugins.fromJson(wireObject(json["plugins"])),
+  );
+  Map<String, Object?> toJson() => {
+    "planId": planId,
+    "settings": settings.toJson(),
+    "deck": deck.toJson(),
+    "plugins": plugins.toJson(),
+  };
+}
+
+final class LinkDiagnostics {
+  final int generatedAt;
+  final Map<String, Object?> app;
+  final Map<String, Object?> device;
+  final List<Map<String, Object?>> modules;
+  final Map<String, Object?> link;
+  final List<Map<String, Object?>> plugins;
+  final Map<String, Object?> overrides;
+  final Map<String, Object?> crashes;
+  final LinkStorageSpace storage;
+  final Map<String, Object?> update;
+  final List<Map<String, Object?>>? logs;
+  const LinkDiagnostics({required this.generatedAt, required this.app, required this.device, required this.modules, required this.link, required this.plugins, required this.overrides, required this.crashes, required this.storage, required this.update, this.logs});
+  factory LinkDiagnostics.fromJson(Map<String, Object?> json) => LinkDiagnostics(
+    generatedAt: wireInt(json["generatedAt"], 0),
+    app: wireObject(json["app"]),
+    device: wireObject(json["device"]),
+    modules: wireList(json["modules"], 32, (item) => wireObject(item)),
+    link: wireObject(json["link"]),
+    plugins: wireList(json["plugins"], 512, (item) => wireObject(item)),
+    overrides: wireObject(json["overrides"]),
+    crashes: wireObject(json["crashes"]),
+    storage: LinkStorageSpace.fromJson(wireObject(json["storage"])),
+    update: wireObject(json["update"]),
+    logs: json.containsKey("logs") ? wireList(json["logs"], 500, (item) => wireObject(item)) : null,
+  );
+  Map<String, Object?> toJson() => {
+    "generatedAt": generatedAt,
+    "app": app,
+    "device": device,
+    "modules": modules,
+    "link": link,
+    "plugins": plugins,
+    "overrides": overrides,
+    "crashes": crashes,
+    "storage": storage.toJson(),
+    "update": update,
+    if (logs != null) "logs": logs,
   };
 }

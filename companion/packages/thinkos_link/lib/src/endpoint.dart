@@ -107,6 +107,8 @@ final class LinkProblem implements Exception {
     this.rev,
     this.fields = const [],
     this.problems = const [],
+    this.reason,
+    this.offer,
   });
   final String code;
   final int? status;
@@ -115,6 +117,8 @@ final class LinkProblem implements Exception {
   final String? rev;
   final List<LinkSettingIssue> fields;
   final List<LinkDeckProblem> problems;
+  final String? reason;
+  final Map<String, Object?>? offer;
   @override
   String toString() => code;
 }
