@@ -4,6 +4,7 @@ import moe.kiwi.thinkos.net.HttpRequest
 import moe.kiwi.thinkos.net.HttpResponse
 import moe.kiwi.thinkos.update.UpdateJson
 import org.json.JSONObject
+import java.net.URLDecoder
 
 internal class LinkApi(
     private val accounts: LinkAccounts,
@@ -59,7 +60,9 @@ internal class LinkApi(
 
     private fun dispatch(request: HttpRequest): HttpResponse {
         val path = request.target.substringBefore('?')
-        val route = path.removePrefix(PREFIX)
+        val route = path.removePrefix(PREFIX).split('/').joinToString("/") { part ->
+            component(part).also { require('/' !in it) }
+        }
         val method = request.method
         if (path == PREFIX + "hello" && method == "GET") return json(hello().toJson())
         if (path.startsWith(PREFIX + "pair/")) {
@@ -78,7 +81,7 @@ internal class LinkApi(
             }
         }
         if (path == PREFIX + "events" && method == "GET") {
-            val key = request.target.substringAfter("?ticket=", "")
+            val key = query(request.target)["ticket"].orEmpty()
             return events.upgrade(request, key)
         }
         val group = route.substringBefore('/')
@@ -145,6 +148,13 @@ internal class LinkApi(
     companion object {
         const val VERSION = 1
         const val PREFIX = "/link/v$VERSION/"
+        private fun component(value: String) = URLDecoder.decode(value.replace("+", "%2B"), "UTF-8")
+        fun query(target: String): Map<String, String> = buildMap {
+            for (pair in target.substringAfter('?', "").split('&').filter(String::isNotEmpty)) {
+                val key = URLDecoder.decode(pair.substringBefore('='), "UTF-8")
+                require(put(key, URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")) == null)
+            }
+        }
         fun json(value: Any, status: Int = 200) = HttpResponse(status, listOf("Content-Type" to "application/json; charset=utf-8", "Cache-Control" to "no-store"), value.toString().toByteArray(Charsets.UTF_8))
         fun error(fault: LinkFault): HttpResponse {
             val version = VERSION.toLong().takeIf { fault.code == "proto_unsupported" }

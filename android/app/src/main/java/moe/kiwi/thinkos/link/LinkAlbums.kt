@@ -14,7 +14,9 @@ internal class LinkAlbums(private val library: LinkLibrary, private val changed:
     }
     private fun file(id: String, write: Boolean = false) = File(library.paths.resolve(root, LinkMediaPaths.segment(id), write), manifest)
     private fun album(id: String): Album? {
-        val data = readLinkJson(file(id)) ?: return null
+        val directory = try { library.paths.existing(root, LinkMediaPaths.existingSegment(id)) }
+            catch (fault: LinkFault) { if (fault.status == 404) return null else throw fault }
+        val data = readLinkJson(File(directory, manifest)) ?: return null
         require(data.getString("albumId") == id)
         return Album(id, data.getString("ownerClientId"), LinkAlbumUpdate.fromJson(data))
     }
@@ -50,8 +52,9 @@ internal class LinkAlbums(private val library: LinkLibrary, private val changed:
 
     fun update(id: String, client: String, body: JSONObject): LinkAlbumMissing {
         if (body.getJSONArray("items").length() > LinkLimits.albumItems) throw LinkFault(413, "too_many_items")
-        val next = LinkAlbumUpdate.fromJson(body)
-        LinkMediaPaths.segment(next.name)
+        val parsed = LinkAlbumUpdate.fromJson(body)
+        val next = parsed.copy(name = LinkMediaPaths.segment(parsed.name))
+        next.items.forEach { LinkMediaPaths.segment(it.name) }
         require(next.items.map { it.name }.distinct().size == next.items.size)
         require(next.items.all { it.name == it.sha256.take(16) + ".jpg" && it.size in 1..LinkMediaType.maximum(root) })
         val dest = file(id, true); val dir = dest.parentFile!!

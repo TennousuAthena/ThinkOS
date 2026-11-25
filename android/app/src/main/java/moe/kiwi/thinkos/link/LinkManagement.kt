@@ -9,7 +9,6 @@ import moe.kiwi.thinkos.plugin.PluginRuntime
 import moe.kiwi.thinkos.update.UpdateJson
 import moe.kiwi.thinkos.update.UpdateRuntime
 import org.json.JSONObject
-import java.net.URLDecoder
 import java.util.Locale
 
 internal class LinkManagement(private val plugins: PluginRuntime, private val updates: UpdateRuntime,
@@ -18,11 +17,7 @@ internal class LinkManagement(private val plugins: PluginRuntime, private val up
                              private val diagnostics: (List<LinkPluginItem>, Boolean) -> JSONObject) {
     fun handle(request: HttpRequest, route: String): HttpResponse {
         val locale = LinkSettingsApi.language(request.headers["accept-language"], Locale.getDefault())
-        val query = mutableMapOf<String,String>()
-        for (field in request.target.substringAfter('?', "").split('&').filter(String::isNotEmpty)) {
-            val key = URLDecoder.decode(field.substringBefore('='), "UTF-8")
-            require(query.put(key, URLDecoder.decode(field.substringAfter('=', ""), "UTF-8")) == null)
-        }
+        val query = LinkApi.query(request.target)
         fun body() = UpdateJson.read(request.body, LinkLimits.jsonBytes)
         fun flag(key: String) = when (query[key]) { "1", "true" -> true; null, "0", "false" -> false; else -> throw LinkFault(400,"bad_request") }
         val response = try { runBlocking { withTimeout(30_000L) {

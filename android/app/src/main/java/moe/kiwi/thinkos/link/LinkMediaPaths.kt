@@ -11,10 +11,15 @@ internal class LinkMediaPaths(private val rootDirectory: (String) -> File, priva
         val roots = listOf("pictures", "music", "movies")
 
         fun segment(value: String): String {
-            val name = Normalizer.normalize(value, Normalizer.Form.NFC)
-            require(name.isNotEmpty() && !name.startsWith('.') && name.toByteArray(Charsets.UTF_8).size <= 255)
-            require(Charsets.UTF_8.newEncoder().canEncode(name))
-            require(name.none { it.isISOControl() || it in "/\\:*?\"<>|" })
+            val name = existingSegment(Normalizer.normalize(value, Normalizer.Form.NFC))
+            require(!name.startsWith('.'))
+            if (name.any { it in "\\:*?\"<>|" }) throw LinkFault(400, "invalid_args")
+            return name
+        }
+
+        fun existingSegment(name: String): String {
+            require(name.isNotEmpty() && name != "." && name != ".." && name.toByteArray(Charsets.UTF_8).size <= 255)
+            require(Charsets.UTF_8.newEncoder().canEncode(name) && name.none { it.isISOControl() || it == '/' })
             return name
         }
 
@@ -46,10 +51,10 @@ internal class LinkMediaPaths(private val rootDirectory: (String) -> File, priva
         val pieces = normalized.split('/')
         for ((index, name) in pieces.withIndex()) {
             val matches = if (current.isDirectory) Files.newDirectoryStream(current.toPath()).use { stream ->
-                stream.asSequence().map { it.fileName.toString() }.filter { Normalizer.normalize(it, Normalizer.Form.NFC).equals(name, ignoreCase = true) }.take(2).toList()
+                stream.asSequence().map { it.fileName.toString() }.filter { it.equals(name, ignoreCase = true) }.take(2).toList()
             } else emptyList()
-            if (matches.size > 1 || matches.any { Normalizer.normalize(it, Normalizer.Form.NFC) != name }) throw LinkFault(409, "not_applicable")
-            val child = File(current, matches.firstOrNull() ?: name)
+            val child = File(current, name)
+            if (matches.any { it != name } || (matches.isEmpty() && Files.exists(child.toPath(), NOFOLLOW_LINKS))) throw LinkFault(409, "not_applicable")
             require(!Files.isSymbolicLink(child.toPath()))
             require(child.canonicalFile.toPath().startsWith(base.toPath()))
             if (index < pieces.lastIndex) {
@@ -57,6 +62,23 @@ internal class LinkMediaPaths(private val rootDirectory: (String) -> File, priva
                 if (!Files.isDirectory(child.toPath(), NOFOLLOW_LINKS)) throw LinkFault(404, "not_found")
             }
             current = child
+        }
+        return current
+    }
+
+    fun existing(id: String, path: String, write: Boolean = false): File {
+        val base = root(id, write)
+        if (path.isEmpty()) return base
+        val parts = path.split('/')
+        require(parts.size <= 8)
+        var current = base
+        for (part in parts) {
+            val name = existingSegment(part)
+            if (!Files.isDirectory(current.toPath(), NOFOLLOW_LINKS) || !Files.newDirectoryStream(current.toPath()).use { entries ->
+                    entries.any { it.fileName.toString() == name }
+                }) throw LinkFault(404, "not_found")
+            current = File(current, name)
+            require(!Files.isSymbolicLink(current.toPath()) && current.canonicalFile.toPath().startsWith(base.toPath()))
         }
         return current
     }

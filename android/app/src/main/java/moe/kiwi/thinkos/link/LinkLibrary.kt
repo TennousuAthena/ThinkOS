@@ -68,7 +68,7 @@ internal class LinkLibrary(val paths: LinkMediaPaths, private val privateDir: Fi
     }
 
     fun delete(root: String, path: String) {
-        val file = paths.resolve(root, path, write = true)
+        val file = paths.existing(root, path, write = true)
         if (!LinkMediaType.allowed(root, file.name) || !Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS).isRegularFile)
             throw LinkFault(404, "not_found")
         Files.delete(file.toPath())
@@ -85,7 +85,8 @@ internal class LinkLibrary(val paths: LinkMediaPaths, private val privateDir: Fi
             for (entry in stream) {
                 val file = entry.toFile()
                 if (!Files.isRegularFile(entry, NOFOLLOW_LINKS) || file.length() != size || !LinkMediaType.allowed(root, file.name)) continue
-                val relative = runCatching { LinkMediaPaths.join(dir, file.name) }.getOrNull() ?: continue
+                val name = runCatching { LinkMediaPaths.existingSegment(file.name) }.getOrNull() ?: continue
+                val relative = if (dir.isEmpty()) name else "$dir/$name"
                 val candidate = item(root, relative, file)
                 val digest = candidate.sha256 ?: FileChannel.open(entry, READ, NOFOLLOW_LINKS).use { streamDigest(Channels.newInputStream(it)).digest().linkHex() }
                 if (digest == hash) return candidate
@@ -96,12 +97,12 @@ internal class LinkLibrary(val paths: LinkMediaPaths, private val privateDir: Fi
 
     fun list(root: String, dir: String, cursor: String?, limit: Int): LinkLibraryPage {
         require(limit in 1..LinkLimits.libraryPage)
-        val folder = paths.resolve(root, dir)
+        val folder = paths.existing(root, dir)
         if (!folder.isDirectory) { if (dir.isEmpty()) return LinkLibraryPage(emptyList(), emptyList(), null); throw LinkFault(404, "not_found") }
         val entries = TreeSet<String>()
         Files.newDirectoryStream(folder.toPath()).use { stream ->
             for (entry in stream) {
-                val name = runCatching { LinkMediaPaths.segment(entry.fileName.toString()) }.getOrNull() ?: continue
+                val name = runCatching { LinkMediaPaths.existingSegment(entry.fileName.toString()) }.getOrNull() ?: continue
                 if (cursor != null && name <= cursor) continue
                 if (!Files.isDirectory(entry, NOFOLLOW_LINKS) && !(Files.isRegularFile(entry, NOFOLLOW_LINKS) && LinkMediaType.allowed(root, name))) continue
                 entries.add(name)
@@ -112,9 +113,9 @@ internal class LinkLibrary(val paths: LinkMediaPaths, private val privateDir: Fi
         if (more) entries.pollLast()
         val dirs = mutableListOf<String>(); val items = mutableListOf<LinkLibraryItem>()
         for (name in entries) {
-            val path = LinkMediaPaths.join(dir, name)
-            val file = paths.resolve(root, path)
-            if (file.isDirectory) dirs.add(name) else items.add(item(root, path, file))
+            val path = if (dir.isEmpty()) name else "$dir/$name"
+            val file = File(folder, name)
+            if (Files.isDirectory(file.toPath(), NOFOLLOW_LINKS)) dirs.add(name) else items.add(item(root, path, file))
         }
         return LinkLibraryPage(dirs, items, if (more) entries.last() else null)
     }
@@ -137,13 +138,24 @@ internal class LinkLibrary(val paths: LinkMediaPaths, private val privateDir: Fi
         return LinkRootUsage(bytes, files)
     }
 
+    fun queueItem(root: String, path: String): moe.kiwi.thinkos.media.MediaEntry {
+        require(root == "music" || root == "movies")
+        val file = paths.existing(root, path)
+        val media = item(root, path, file)
+        return moe.kiwi.thinkos.media.MediaEntry(file.toURI().toASCIIString(), media.name, kind = media.kind)
+    }
+
     fun download(root: String, path: String, range: String?): HttpResponse {
-        val file = paths.resolve(root, path)
+        val file = paths.existing(root, path)
         item(root, path, file)
         val channel = FileChannel.open(file.toPath(), READ, NOFOLLOW_LINKS)
         try {
             val size = channel.size()
-            val bounds = byteRange(size, range) ?: run { channel.close(); return HttpResponse(416, listOf("Content-Range" to "bytes */" + size)) }
+            val bounds = byteRange(size, range) ?: run {
+                channel.close()
+                val failure = LinkApi.error(LinkFault(416, "range_mismatch"))
+                return HttpResponse(failure.status, failure.headers + ("Content-Range" to "bytes */$size"), failure.body)
+            }
             val first = bounds.first; val last = bounds.last
             val count = last - first + 1
             val headers = mutableListOf("Accept-Ranges" to "bytes", "Content-Type" to "application/octet-stream", "Cache-Control" to "no-store", "Content-Length" to count.toString())

@@ -10,7 +10,6 @@ import moe.kiwi.thinkos.net.HttpResponse
 import moe.kiwi.thinkos.net.runNetworkTask
 import moe.kiwi.thinkos.update.UpdateJson
 import java.io.File
-import java.net.URLDecoder
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -60,11 +59,11 @@ internal class LinkFilesApi(app: Context, private val reserve: () -> Long, priva
     }
     private fun dispatch(req: HttpRequest, route: String, client: LinkClient): HttpResponse {
         val id = client.clientId; val method = req.method
-        val query = query(req.target)
+        val query = LinkApi.query(req.target)
         fun json() = UpdateJson.read(req.body, LinkLimits.jsonBytes)
         fun integer(key: String, default: Int, maximum: Int) = query[key]?.let { it.toIntOrNull()?.takeIf { n -> n in 1..maximum } ?: throw IllegalArgumentException() } ?: default
-        val part = route.split('/').map(::decode)
-        require(part.none { '/' in it || it.isEmpty() })
+        val part = route.split('/')
+        require(part.none(String::isEmpty))
         val key = part.getOrNull(1).orEmpty()
         return when {
             route == "storage" && method == "GET" -> LinkApi.json(storage())
@@ -76,9 +75,9 @@ internal class LinkFilesApi(app: Context, private val reserve: () -> Long, priva
                 else -> throw LinkFault(404, "not_found")
             }
             part.first() == "transfers" && part.size == 3 && part.last() == "commit" && method == "POST" -> synchronized(mutation) { transfers.commit(id, key).let { (status, data) -> LinkApi.json(data, status) } }
-            part.first() == "library" && part.size == 2 && method == "GET" -> LinkApi.json(library.list(key, LinkMediaPaths.relative(query["dir"].orEmpty(), true), query["cursor"], integer("limit", 100, 200)).toJson())
+            part.first() == "library" && part.size == 2 && method == "GET" -> LinkApi.json(library.list(key, query["dir"].orEmpty(), query["cursor"], integer("limit", 100, 200)).toJson())
             part.first() == "library" && part.size == 3 && part.last() == "file" -> {
-                val path = LinkMediaPaths.relative(requireNotNull(query["path"]))
+                val path = requireNotNull(query["path"]).also { require(it.isNotEmpty()) }
                 when (method) {
                     "GET" -> library.download(key, path, req.headers["range"])
                     "DELETE" -> synchronized(mutation) { albums.allowDelete(key, path); library.delete(key, path); HttpResponse(204) }
@@ -97,9 +96,8 @@ internal class LinkFilesApi(app: Context, private val reserve: () -> Long, priva
         val result = io.submit<List<moe.kiwi.thinkos.media.MediaEntry>> {
             val items = args.getJSONArray("items"); require(items.length() in 1..200)
             List(items.length()) { index ->
-                val entry = items.getJSONObject(index); val root = entry.getString("root"); require(root == "music" || root == "movies")
-                val path = LinkMediaPaths.relative(entry.getString("path")); val file = paths.resolve(root, path); val item = library.item(root, path, file)
-                moe.kiwi.thinkos.media.MediaEntry(file.toURI().toASCIIString(), item.name, kind = item.kind)
+                val entry = items.getJSONObject(index)
+                library.queueItem(entry.getString("root"), entry.getString("path"))
             }
         }
         val items = try { result.get() } catch (e: ExecutionException) { throw e.cause ?: e }
@@ -107,16 +105,6 @@ internal class LinkFilesApi(app: Context, private val reserve: () -> Long, priva
     }
     companion object {
         val groups = setOf("transfers", "library", "albums", "storage", "screenshot", "logs")
-        fun query(target: String): Map<String, String> {
-            val result = mutableMapOf<String, String>()
-            for (pair in target.substringAfter('?', "").split('&').filter { it.isNotEmpty() }) {
-                val key = URLDecoder.decode(pair.substringBefore('='), "UTF-8")
-                require(key !in result)
-                result[key] = URLDecoder.decode(pair.substringAfter('=', ""), "UTF-8")
-            }
-            return result
-        }
-        private fun decode(value: String): String = URLDecoder.decode(value.replace("+", "%2B"), "UTF-8")
     }
 }
 

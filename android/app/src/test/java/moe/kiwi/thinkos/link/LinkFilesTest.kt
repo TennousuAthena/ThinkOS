@@ -30,15 +30,37 @@ class LinkFilesTest {
 
     @Test fun pathsRejectTraversalLinksCaseAndLongComponentsAndNormalizeUnicode() {
         val root = paths.root("music", true)
-        for (path in listOf("../a", "a/../b", "/a", "a//b", ".hidden", "a\\b", "a:b", "a\u0000b", "曲".repeat(86), List(9) { "a" }.joinToString("/")))
+        for (path in listOf("../a", "a/../b", "/a", "a//b", ".hidden", "a\u0000b", "曲".repeat(86), List(9) { "a" }.joinToString("/")))
             assertThrows(IllegalArgumentException::class.java) { paths.resolve("music", path) }
         File(root, "Café").mkdir()
         assertEquals(File(root, "Café"), paths.resolve("music", "Cafe\u0301"))
         expect("not_applicable") { paths.resolve("music", "CAFÉ") }
         Files.createSymbolicLink(File(root,"outside").toPath(), sandbox.root.toPath())
         assertThrows(IllegalArgumentException::class.java) { paths.resolve("music", "outside/secret") }
+        assertThrows(IllegalArgumentException::class.java) { paths.existing("music", "outside/secret") }
         Files.createSymbolicLink(File(root,"broken.mp3").toPath(), File(sandbox.root,"missing").toPath())
         assertThrows(IllegalArgumentException::class.java) { paths.resolve("music", "broken.mp3", true) }
+    }
+
+    @Test fun existingMediaUsesItsExactNameForListingDownloadsQueueAndDeletion() {
+        val root = paths.root("music", true)
+        val folder = File(root, "Intro: (24) [1] \"Ａ\"").apply { mkdir() }
+        val file = File(folder, "音楽 +%&#='\"\\:*?<>|🎵 Cafe\u0301.flac").apply { writeBytes(audio) }
+        val name = Files.newDirectoryStream(folder.toPath()).use { it.single().fileName.toString() }
+        val path = folder.name + "/" + name
+        val page = library.list("music", folder.name, null, 1)
+        assertEquals(name, page.items.single().name); assertEquals(path, page.items.single().path)
+        assertTrue(Files.isSameFile(file.toPath(), File(java.net.URI(library.queueItem("music", path).url)).toPath()))
+        val alternate = if (java.text.Normalizer.isNormalized(path, java.text.Normalizer.Form.NFC)) java.text.Normalizer.Form.NFD else java.text.Normalizer.Form.NFC
+        expect("not_found") { paths.existing("music", java.text.Normalizer.normalize(path, alternate)) }
+        val response = library.download("music", path, "bytes=0-")
+        val bytes = java.io.ByteArrayOutputStream()
+        try { assertEquals(206, response.status); response.stream!!(bytes) } finally { response.onWriteFinished!!() }
+        assertArrayEquals(audio, bytes.toByteArray())
+        for (character in "\\:*?\"<>|") expect("invalid_args") { service().create("a", song("new$character.flac")) }
+        val badAlbum = LinkAlbumUpdate("Trip", listOf(LinkAlbumPhoto(hash(photo), "a:b.jpg", photo.size.toLong())), 0)
+        expect("invalid_args") { albums.update("trip", "a", badAlbum.toJson()) }
+        library.delete("music", path); assertFalse(file.exists())
     }
 
     @Test fun restartRehashesSequentialPrefixAndRetriesCommitWithoutDuplicating() {

@@ -33,7 +33,7 @@ class LinkApiTest {
 
     @Test fun libraryDeletionKeepsLiteralPlusAndReturnsOnlyStructuredFailureCodes() {
         val root = sandbox.newFolder("music")
-        val name = "中文 (24) [42]+A%2B.flac"
+        val name = "中文 (24) [42]+A%2B&#='“引号”＂ｅé🎵.flac"
         val file = File(root, name).apply { writeText("selected") }
         val other = File(root, name.replace(' ', '+')).apply { writeText("other") }
         val changed = mutableListOf<String>()
@@ -43,11 +43,11 @@ class LinkApiTest {
         val paths = LinkMediaPaths({ fault?.let { throw it }; root }, { writable })
         val library = LinkLibrary(paths, sandbox.newFolder("index"), changed::add)
         val api = api(files = { req, _, _ ->
-            library.delete("music", LinkFilesApi.query(req.target).getValue("path"))
+            library.delete("music", LinkApi.query(req.target).getValue("path"))
             HttpResponse(204)
         }, log = logged::add)
         val auth = version + ("authorization" to "Bearer " + accounts.grant(id, "Mac", "macos"))
-        val encoded = URLEncoder.encode(name, "UTF-8")
+        val encoded = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
         fun delete(query: String = encoded) = api.handle(request("library/music/file?path=$query", "DELETE", auth))
         fun rejected(status: Int, code: String) {
             val reply = delete()
@@ -72,8 +72,21 @@ class LinkApiTest {
         }
         assertEquals(204, delete().status); assertFalse(file.exists()); assertTrue(other.exists())
         rejected(404, "not_found")
-        file.writeText("second"); assertEquals(204, delete(encoded.replace("+", "%20")).status)
-        assertFalse(file.exists()); assertEquals("other", other.readText()); assertEquals(listOf("music", "music"), changed)
+        file.writeText("second"); assertEquals(204, delete(encoded.replace("%20", "+")).status)
+        assertFalse(file.exists()); assertEquals("other", other.readText())
+        assertEquals(204, delete(encoded.replace("%20", "%2B")).status); assertFalse(other.exists())
+        assertEquals(listOf("music", "music", "music"), changed)
+    }
+
+    @Test fun urlDelimitersAreSplitBeforeDecodingAndValuesAreDecodedOnce() {
+        assertEquals(mapOf("a b" to "x +&#='\"%2F", "empty" to ""),
+            LinkApi.query("/test?a+b=x%20%2B%26%23%3D%27%22%252F&empty="))
+        val observed = mutableListOf<String>()
+        val api = api(files = { _, route, _ -> observed.add(route); HttpResponse(204) })
+        val auth = version + ("authorization" to "Bearer " + accounts.grant(id, "Mac", "macos"))
+        assertEquals(204, api.handle(request("albums/a+b%20c%252F", headers = auth)).status)
+        assertEquals(listOf("albums/a+b c%2F"), observed)
+        assertEquals(400, api.handle(request("albums/a%2Fb", headers = auth)).status)
     }
 
     @Test fun unauthorizedVersionAndBadJson() {
