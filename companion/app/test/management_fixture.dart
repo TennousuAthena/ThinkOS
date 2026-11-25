@@ -31,6 +31,7 @@ class MemoryDevices extends Devices {
     : super(managementFiles: files);
   final FutureOr<Reply> Function(MemoryRequest) respond;
   final requests = <MemoryRequest>[];
+  Future<Uint8List?> Function()? readArt;
   final _sockets = <_EventSocket>[];
   final state = const LinkState(
     rev: 1,
@@ -99,6 +100,12 @@ class MemoryDevices extends Devices {
       socket.emit(data);
     }
   }
+
+  void disconnectEvents() {
+    for (final socket in _sockets) {
+      socket.destroy();
+    }
+  }
 }
 
 class _Headers extends Fake implements HttpHeaders {
@@ -162,7 +169,11 @@ class MemoryRequest extends Fake implements HttpClientRequest {
       expect(uri.queryParameters['ticket'], 'local-ticket');
       final socket = _EventSocket();
       devices._sockets.add(socket);
-      socket.emit({'type': 'state', 'rev': 1, 'state': devices.state.toJson()});
+      socket.emit({
+        'type': 'state',
+        'rev': devices.state.rev,
+        'state': devices.state.toJson(),
+      });
       final key = headers.value('sec-websocket-key')!;
       return _Response((101, {}), socket: socket)
         ..headers.set('upgrade', 'websocket')
@@ -179,6 +190,10 @@ class MemoryRequest extends Fake implements HttpClientRequest {
         );
     }
     expect(headers.value('authorization'), 'Bearer ${device.token}');
+    if (route == 'media/art' && devices.readArt != null) {
+      final bytes = await devices.readArt!();
+      return _Response.bytes(bytes == null ? 404 : 200, bytes ?? Uint8List(0));
+    }
     final Reply reply = switch (route) {
       'events/ticket' => (200, {'ticket': 'local-ticket', 'expiresInMs': 3000}),
       'state' => (200, devices.state.toJson()),
@@ -190,6 +205,7 @@ class MemoryRequest extends Fake implements HttpClientRequest {
 }
 
 class _Response extends Fake implements HttpClientResponse {
+  _Response.bytes(this.statusCode, this.bytes) : socket = null;
   _Response(Reply reply, {this.socket})
     : statusCode = reply.$1,
       bytes = utf8.encode(jsonEncode(reply.$2));
