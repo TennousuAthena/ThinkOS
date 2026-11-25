@@ -91,10 +91,11 @@ final class Nearby {
 
 class Devices extends ChangeNotifier {
   final _diagnostics = LinkDiagnostics();
+  static const _appleCredentialService = 'moe.kiwi.thinkosCompanion.pairing';
   static const storage = FlutterSecureStorage(
-    iOptions: IOSOptions(accountName: 'moe.kiwi.thinkosCompanion.link'),
+    iOptions: IOSOptions(accountName: _appleCredentialService),
     mOptions: MacOsOptions(
-      accountName: 'moe.kiwi.thinkosCompanion.link',
+      accountName: _appleCredentialService,
       usesDataProtectionKeychain: false,
     ),
   );
@@ -149,8 +150,17 @@ class Devices extends ChangeNotifier {
       _diagnostics.record('credentials.read');
       final storedId = await storage.read(key: 'link.clientId');
       clientId = storedId ?? newClientId();
-      if (storedId == null) {
+      final verifyWrite =
+          _diagnostics.enabled &&
+          Platform.environment['THINKOS_LINK_VERIFY_CREDENTIAL_WRITE'] == '1';
+      if (storedId == null || verifyWrite) {
         await storage.write(key: 'link.clientId', value: clientId);
+      }
+      if (verifyWrite) {
+        if (await storage.read(key: 'link.clientId') != clientId) {
+          throw StateError('凭据读回不一致');
+        }
+        _diagnostics.record('credentials.writeVerified');
       }
       final records = await storage.read(key: 'link.devices');
       if (records != null) {
