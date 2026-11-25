@@ -329,7 +329,7 @@ void main() {
           await tester.pumpAndSettle();
           accepted.complete((202, {'state': 'installing'}));
           await tester.pumpAndSettle();
-          expect(find.text('radio · 安装失败：activation'), findsOneWidget);
+          expect(find.text('radio · 设备未能启用此插件。'), findsOneWidget);
           final reads = devices.requests
               .where((req) => req.route == 'plugins')
               .length;
@@ -622,7 +622,7 @@ void main() {
       expect(find.textContaining('保留设备当前地点'), findsOneWidget);
       expect(find.text('恢复出厂布局'), findsOneWidget);
       expect(find.textContaining('imperial'), findsOneWidget);
-      expect(find.textContaining('该范围未写入：unknown'), findsOneWidget);
+      expect(find.textContaining('该范围未写入 · 未知设置'), findsOneWidget);
       await tap(tester, key('restore-apply'));
       expect(submissions, [
         {'planId': 'a' * 64, 'backup': backup},

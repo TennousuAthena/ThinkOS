@@ -119,8 +119,52 @@ final class LinkProblem implements Exception {
   final List<LinkDeckProblem> problems;
   final String? reason;
   final Map<String, Object?>? offer;
+  factory LinkProblem.fromResponse(int status, List<int> bytes) {
+    var code = 'http_error';
+    try {
+      final value = jsonDecode(utf8.decode(bytes));
+      if (value case {
+        'error': {'code': final String reason},
+      } when reason.isNotEmpty) {
+        code = reason;
+        final error = LinkFailure.fromJson(value as Map<String, Object?>).error;
+        return LinkProblem(
+          code,
+          status: status,
+          retryAfterMs: error.retryAfterMs,
+          received: error.received,
+          rev: error.rev,
+          fields: error.fields ?? const [],
+          problems: [
+            for (final issue in error.problems ?? const <LinkFailureProblem>[])
+              LinkDeckProblem(key: issue.key, reason: issue.reason),
+          ],
+          reason: error.reason,
+          offer: error.offer,
+        );
+      }
+    } on FormatException {
+      return LinkProblem(code, status: status);
+    }
+    return LinkProblem(code, status: status);
+  }
   @override
   String toString() => code;
+}
+
+void checkLinkStatus(int status, List<int> bytes) {
+  if (status < 200 || status >= 300)
+    throw LinkProblem.fromResponse(status, bytes);
+}
+
+Object? decodeLinkReply(int status, List<int> bytes) {
+  checkLinkStatus(status, bytes);
+  if (status == 204) return null;
+  try {
+    return jsonDecode(utf8.decode(bytes));
+  } on FormatException {
+    throw LinkProblem('bad_response', status: status);
+  }
 }
 
 abstract interface class LinkTransport {

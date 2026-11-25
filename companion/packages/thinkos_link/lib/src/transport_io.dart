@@ -117,7 +117,9 @@ final class _NativeTransport implements LinkTransport {
     host: address.host,
     port: address.port,
     path: '/link/v1/$route',
-    queryParameters: query,
+    query: query == null || query.isEmpty
+        ? null
+        : Uri(queryParameters: query).query.replaceAll('+', '%20'),
   );
 
   @override
@@ -173,16 +175,22 @@ final class _NativeTransport implements LinkTransport {
       req.add(data);
     }
     final limit = maximum ?? LinkLimits.jsonBytes;
+    int? responseStatus;
     Future<({int status, Uint8List bytes, String? language})> response() async {
       final result = await req.close();
+      responseStatus = result.statusCode;
       final success = result.statusCode >= 200 && result.statusCode < 300;
       final cap = success ? limit : LinkLimits.jsonBytes;
-      if (result.contentLength > cap) throw const LinkProblem('too_large');
+      LinkProblem oversized() => LinkProblem(
+        success ? 'too_large' : 'http_error',
+        status: result.statusCode,
+      );
+      if (result.contentLength > cap) throw oversized();
       final bytes = BytesBuilder(copy: false);
       var count = 0;
       await for (final part in result) {
         count += part.length;
-        if (count > cap) throw const LinkProblem('too_large');
+        if (count > cap) throw oversized();
         if (receive != null && success) {
           receive(part);
         } else {
@@ -198,8 +206,15 @@ final class _NativeTransport implements LinkTransport {
 
     try {
       return await response().timeout(budget);
-    } catch (_) {
+    } catch (error) {
       req.abort();
+      if (responseStatus != null &&
+          (error is IOException || error is TimeoutException)) {
+        throw LinkProblem(
+          responseStatus! >= 400 ? 'http_error' : 'incomplete_response',
+          status: responseStatus,
+        );
+      }
       rethrow;
     }
   }
@@ -222,8 +237,28 @@ final class _NativeTransport implements LinkTransport {
           .convert(ascii.encode(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'))
           .bytes,
     );
-    if (response.statusCode != 101 ||
-        response.headers.value('sec-websocket-accept') != accept ||
+    if (response.statusCode != 101) {
+      final body = BytesBuilder();
+      try {
+        await response
+            .forEach((part) {
+              if (part.length + body.length > LinkLimits.jsonBytes)
+                throw const FormatException();
+              body.add(part);
+            })
+            .timeout(connectTimeout);
+      } on Exception {
+        request.abort();
+        throw LinkProblem(
+          response.statusCode >= 400 ? 'http_error' : 'events_rejected',
+          status: response.statusCode,
+        );
+      }
+      if (response.statusCode >= 400)
+        throw LinkProblem.fromResponse(response.statusCode, body.takeBytes());
+      throw LinkProblem('events_rejected', status: response.statusCode);
+    }
+    if (response.headers.value('sec-websocket-accept') != accept ||
         response.headers.value('upgrade')?.toLowerCase() != 'websocket' ||
         !(response.headers['connection'] ?? [])
             .expand((value) => value.toLowerCase().split(','))

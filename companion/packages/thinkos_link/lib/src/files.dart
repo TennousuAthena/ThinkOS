@@ -20,18 +20,10 @@ extension LinkFiles on ThinkosLink {
       query: query,
       timeout: const Duration(seconds: 60),
     );
-    if (response.status == 204) return (status: 204, data: null);
-    final value = jsonDecode(utf8.decode(response.bytes));
-    if (response.status < 200 || response.status >= 300) {
-      final err = LinkFailure.fromJson(value as Map<String, Object?>).error;
-      throw LinkProblem(
-        err.code,
-        status: response.status,
-        retryAfterMs: err.retryAfterMs,
-        received: err.received,
-      );
-    }
-    return (status: response.status, data: value);
+    return (
+      status: response.status,
+      data: decodeLinkReply(response.status, response.bytes),
+    );
   }
 
   Future<({LinkTransferCreated? transfer, LinkLibraryItem? item})>
@@ -140,6 +132,7 @@ extension LinkFiles on ThinkosLink {
       range: 'bytes=$start-${start + length - 1}',
       maximum: length,
     );
+    checkLinkStatus(result.status, result.bytes);
     if (result.status != 206 || result.bytes.length != length)
       throw LinkProblem('range_mismatch', status: result.status);
     return result.bytes;

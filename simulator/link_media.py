@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import struct
 import threading
 import time
@@ -98,8 +99,12 @@ class MediaStore:
 
     def space(self): return {'freeBytes':shutil.disk_usage(self.base).free,'reserveBytes':self.reserve}
     def item(self,root,path):
-        if path.is_symlink() or not path.is_file():raise Fault(404,'not_found')
-        result=dict(path=path.relative_to(self.base/root).as_posix(),name=path.name,kind=ROOTS[root][0],size=path.stat().st_size,modifiedAt=int(path.stat().st_mtime*1000))
+        try:
+            info=path.lstat()
+        except FileNotFoundError:
+            raise Fault(404,'not_found')
+        if not stat.S_ISREG(info.st_mode):raise Fault(404,'not_found')
+        result=dict(path=path.relative_to(self.base/root).as_posix(),name=path.name,kind=ROOTS[root][0],size=info.st_size,modifiedAt=int(info.st_mtime*1000))
         if path in self.hashes:result['sha256']=self.hashes[path]
         return result
 

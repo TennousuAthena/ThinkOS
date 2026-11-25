@@ -38,7 +38,7 @@ final class ThinkosLink {
     required LinkAddress lastAddress,
     required Iterable<LinkAddress> discovered,
   }) async {
-    Object? trustError, lastError;
+    Object? trustError, responseError, lastError;
     final candidates = <String, LinkAddress>{};
     for (final address in discovered.take(64)) {
       candidates[address.toString()] = address;
@@ -60,6 +60,7 @@ final class ThinkosLink {
       } catch (error) {
         client.close();
         lastError = error;
+        if (error is LinkProblem && error.status != null) responseError = error;
         if (error is LinkProblem &&
             (error.status == 401 ||
                 error.code == 'certificate_changed' ||
@@ -67,7 +68,10 @@ final class ThinkosLink {
           trustError = error;
       }
     }
-    throw trustError ?? lastError ?? const LinkProblem('unavailable');
+    throw trustError ??
+        responseError ??
+        lastError ??
+        const LinkProblem('unavailable');
   }
 
   Future<Map<String, Object?>> _json(
@@ -95,24 +99,9 @@ final class ThinkosLink {
       query: query,
     );
     if (result.status == 204) return {};
-    final value = jsonDecode(utf8.decode(result.bytes));
-    if (value is! Map<String, Object?>) throw const LinkProblem('bad_response');
-    if (result.status < 200 || result.status >= 300) {
-      final error = LinkFailure.fromJson(value).error;
-      throw LinkProblem(
-        error.code,
-        status: result.status,
-        retryAfterMs: error.retryAfterMs,
-        rev: error.rev,
-        fields: error.fields ?? const [],
-        problems: [
-          for (final item in error.problems ?? const <LinkFailureProblem>[])
-            LinkDeckProblem(key: item.key, reason: item.reason),
-        ],
-        offer: error.offer,
-        reason: error.reason,
-      );
-    }
+    final value = decodeLinkReply(result.status, result.bytes);
+    if (value is! Map<String, Object?>)
+      throw LinkProblem('bad_response', status: result.status);
     return value;
   }
 
@@ -235,6 +224,7 @@ final class ThinkosLink {
       maximum: LinkLimits.artBytes,
     );
     if (reply.status == 404) return null;
+    checkLinkStatus(reply.status, reply.bytes);
     if (reply.status != 200)
       throw LinkProblem('art_unavailable', status: reply.status);
     return reply.bytes;

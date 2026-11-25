@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote, quote_plus
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -59,7 +60,8 @@ class Peer:
         self.connection.request(method, LINK_PREFIX + route, raw, request_headers)
         response = self.connection.getresponse()
         self.headers = response.headers
-        data = json.load(response)
+        raw_reply = response.read()
+        data = json.loads(raw_reply) if raw_reply else None
         self.test.assertEqual(status, response.status, (method, route, data.get('error') if isinstance(data, dict) else None))
         if code:
             self.test.assertEqual(code, data['error']['code'], route)
@@ -137,6 +139,32 @@ class Events:
 
 
 class ManagementTests(unittest.TestCase):
+    def test_library_delete_reports_filesystem_errors_without_losing_the_connection(self):
+        peer = Peer(self)
+        events = Events(peer)
+        folder = peer.device.files.base / 'music'
+        selected = folder / '中文 (24) [42]+A%2B.flac'
+        other = folder / selected.name.replace(' ', '+')
+        selected.write_bytes(b'selected')
+        other.write_bytes(b'other')
+        route = 'library/music/file?path='
+        for failure, status, code in [(PermissionError(selected.name), 403, 'forbidden'),
+                                      (OSError(selected.name), 500, 'internal')]:
+            with patch.object(Path, 'unlink', side_effect=failure):
+                error = peer.request('DELETE', route + quote_plus(selected.name), status=status, code=code)
+            self.assertNotIn(selected.name, json.dumps(error, ensure_ascii=False))
+            self.assertEqual(b'selected', selected.read_bytes())
+            self.assertFalse(peer.device.files.pending_events)
+        for encode in (quote_plus, quote):
+            selected.write_bytes(b'selected')
+            peer.request('DELETE', route + encode(selected.name), status=204)
+            self.assertFalse(selected.exists())
+            self.assertEqual(b'other', other.read_bytes())
+            self.assertIn(('library', 'music'), peer.device.files.pending_events)
+            peer.request('DELETE', route + encode(selected.name), status=404, code='not_found')
+            events.through(lambda event: event.get('type') == 'library' and event.get('root') == 'music')
+        self.assertEqual([other.name], [row['name'] for row in peer.get('library/music')['items']])
+
     def test_multi_instance_console_keeps_models_identity_and_pairing_separate(self):
         output = StringIO()
         devices = []

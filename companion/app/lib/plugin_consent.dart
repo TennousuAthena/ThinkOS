@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:thinkos_link/thinkos_link.dart';
 
+import 'devices.dart' show pluginRejectionReason, problem;
+
 typedef InstallPlugin = Future<void> Function(
   String id, {
   required bool update,
@@ -16,7 +18,10 @@ String get pluginLanguage {
 String pluginActivity(LinkPluginProgress progress) => switch (progress.state) {
   'installing' => '正在安装',
   'installed' => '安装完成',
-  _ => '安装失败：${progress.error ?? '未知原因'}',
+  _ when progress.error != null =>
+    pluginRejectionReason(progress.error) ??
+        problem(LinkProblem(progress.error!)),
+  _ => '安装失败',
 };
 
 Future<Map<String, Object?>> _catalogOffer(ThinkosLink peer, String id) async {

@@ -20,6 +20,7 @@ final class LinkUpload {
   int received = 0;
   String state = 'queued';
   String? error;
+  int? errorStatus;
   bool _cancel;
   bool get cancellationRequested => _cancel;
   final _result = Completer<LinkLibraryItem?>();
@@ -170,6 +171,7 @@ final class LinkUploadQueue {
       job._result.complete(null);
     } catch (error) {
       job.error = error is LinkProblem ? error.code : 'source_unavailable';
+      if (error is LinkProblem) job.errorStatus = error.status;
       job.state = 'error';
       await changed(job);
       job._result.completeError(error);

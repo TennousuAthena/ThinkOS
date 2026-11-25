@@ -129,19 +129,10 @@ class _DeviceDeckPageState extends State<DeviceDeckPage> {
       );
       if (mounted) setState(() => data = fresh);
     } on LinkProblem catch (e) {
-      const reasons = {
-        'unknown_page': '页面已移除',
-        'not_navigable': '页面不能加入翻页',
-        'role_not_declared': '页面不支持此角色',
-        'home_hidden': '首页需要保留在翻页中',
-        'duplicate': '页面重复',
-      };
       final details = e.problems
           .map(
-            (p) => [
-              if (p.key != null) p.key!,
-              reasons[p.reason] ?? p.reason,
-            ].join(' · '),
+            (p) =>
+                [if (p.key != null) p.key!, fieldProblem(p.reason)].join(' · '),
           )
           .join('\n');
       if (mounted) {

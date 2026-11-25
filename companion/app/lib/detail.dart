@@ -282,8 +282,14 @@ class _DevicePageState extends State<DevicePage> {
               children: [
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(online ? Icons.wifi : Icons.wifi_off),
-                  title: Text(online ? '已连接' : '离线'),
+                  leading: Icon(
+                    online
+                        ? Icons.wifi
+                        : error == null
+                        ? Icons.wifi_off
+                        : Icons.info_outline,
+                  ),
+                  title: Text(online ? '已连接' : error ?? '离线'),
                   subtitle: info == null
                       ? null
                       : Text('${info!.model} · ThinkOS ${info!.apk.version}'),
@@ -295,7 +301,7 @@ class _DevicePageState extends State<DevicePage> {
                     icon: const Icon(Icons.center_focus_strong),
                   ),
                 ),
-                if (error != null) Text(error!),
+                if (online && error != null) Text(error!),
                 if (repair)
                   TextButton(
                     onPressed: widget.onRepair,

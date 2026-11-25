@@ -240,7 +240,7 @@ class _BackupPanelState extends State<BackupPanel> {
             ListTile(
               leading: const Icon(Icons.error_outline),
               title: Text('${rejected.scope} · ${rejected.key}'),
-              subtitle: Text('该范围未写入：${rejected.reason}'),
+              subtitle: Text('该范围未写入 · ${fieldProblem(rejected.reason)}'),
             ),
           ListTile(
             title: const Text('布局'),
@@ -253,7 +253,11 @@ class _BackupPanelState extends State<BackupPanel> {
             ),
           ),
           for (final issue in deck.problems)
-            ListTile(title: Text('${issue.key ?? '布局'} · ${issue.reason}')),
+            ListTile(
+              title: Text(
+                '${issue.key ?? '布局'} · ${fieldProblem(issue.reason)}',
+              ),
+            ),
           if (reviewed.plugins.installed.isNotEmpty)
             ListTile(
               title: const Text('已安装的插件'),

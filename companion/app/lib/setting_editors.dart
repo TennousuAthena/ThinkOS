@@ -5,24 +5,12 @@ import 'devices.dart';
 
 String settingError(Object error, List<Map<String, Object?>> fields) {
   if (error is! LinkProblem || error.fields.isEmpty) return problem(error);
-  const reasons = {
-    'type': '类型有误',
-    'range': '超出范围',
-    'step': '不符合步长',
-    'choice': '选项无效',
-    'length': '文字过长',
-    'format': '格式有误',
-    'constraint': '与另一项冲突',
-    'scope': '设置范围有误',
-    'unknown': '未知设置',
-    'module': '组件未就绪，请在 ThinkOS 设备上开启',
-  };
   return error.fields
       .map((item) {
         final label =
             fields.where((f) => f['key'] == item.key).firstOrNull?['label'] ??
             item.key;
-        return '$label · ${reasons[item.reason] ?? item.reason}';
+        return '$label · ${fieldProblem(item.reason)}';
       })
       .join('、');
 }

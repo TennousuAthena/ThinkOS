@@ -55,13 +55,18 @@ class _MediaPageState extends State<MediaPage> {
     super.dispose();
   }
 
-  Future<void> run(Future<void> Function() work) async {
+  Future<void> run(
+    Future<void> Function() work, {
+    bool deletingFile = false,
+  }) async {
     if (busy) return;
     setState(() => busy = true);
     try {
       await work();
     } catch (error) {
-      if (mounted) setState(() => issue = problem(error));
+      if (mounted) {
+        setState(() => issue = problem(error, deletingFile: deletingFile));
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -87,14 +92,14 @@ class _MediaPageState extends State<MediaPage> {
       changes = client.mediaChanges.listen((event) {
         if (event['type'] == 'album' ||
             (event['type'] == 'library' && event['root'] == root)) {
-          unawaited(load());
+          unawaited(load(clearIssue: false));
         }
       });
       await load();
     });
   }
 
-  Future<void> load({bool more = false}) async {
+  Future<void> load({bool more = false, bool clearIssue = true}) async {
     final client = peer;
     if (client == null) return;
     final seq = ++generation;
@@ -113,7 +118,7 @@ class _MediaPageState extends State<MediaPage> {
         cursor = page.nextCursor;
         storage = space;
         albums = currentAlbums;
-        issue = null;
+        if (clearIssue) issue = null;
       });
     } catch (e) {
       if (mounted && generation == seq) setState(() => issue = problem(e));
@@ -430,6 +435,7 @@ class _MediaPageState extends State<MediaPage> {
                           trailing: PopupMenuButton<String>(
                             onSelected: (v) => run(
                               () => v == 'save' ? save(item) : deleteItem(item),
+                              deletingFile: v == 'delete',
                             ),
                             itemBuilder: (_) => const [
                               PopupMenuItem(value: 'save', child: Text('取回文件')),
@@ -527,11 +533,16 @@ class _MediaPageState extends State<MediaPage> {
                                   children: [
                                     Text(
                                       job.error != null
-                                          ? problem(LinkProblem(job.error!))
+                                          ? problem(
+                                              LinkProblem(
+                                                job.error!,
+                                                status: job.errorStatus,
+                                              ),
+                                            )
                                           : ({
                                                   'queued': '排队中',
                                                   'sending': '发送中',
-                                                  'waiting': '等待重新连接',
+                                                  'waiting': '等待重试',
                                                   'committing': '正在入库',
                                                   'done': '已完成',
                                                   'cancelled': '已取消',

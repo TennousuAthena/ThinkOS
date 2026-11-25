@@ -900,7 +900,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(200,result)
                 if route.split('/')[0] in ('transfers','library','storage','screenshot','albums','logs'):
                     if client['role']!='owner': raise Fault(403,'forbidden')
-                    reply=device.files.route(self,urllib.parse.unquote(route),dict(urllib.parse.parse_qsl(target.query)),cid,data)
+                    try:
+                        reply=device.files.route(self,urllib.parse.unquote(route),dict(urllib.parse.parse_qsl(target.query)),cid,data)
+                    except FileNotFoundError:
+                        raise Fault(404, 'not_found')
+                    except PermissionError:
+                        raise Fault(403, 'forbidden')
+                    except OSError:
+                        raise Fault(500, 'internal')
                     if reply is not None: self.respond(*reply)
                     return
                 if self.command=='GET' and route=='state': return self.respond(200,device.state)

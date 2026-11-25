@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show InternetAddress, Platform;
+import 'dart:io' show HttpException, InternetAddress, Platform, SocketException;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -39,26 +39,76 @@ String updatePhase(Object? phase) => switch (phase) {
 String managementProblem(Object error) {
   if (error is! LinkProblem) return problem(error);
   return switch (error.code) {
-    'busy' => '设备正在安装另一个插件，请稍后重试。',
-    'not_removable' => '设备不允许修改此插件。',
-    'unavailable' => '设备暂时无法完成此操作。',
-    'plugin_rejected' => '设备拒绝安装：${error.reason ?? error.code}',
-    'invalid_backup' => [
+    'busy' when error.status == 409 => '设备正在安装另一个插件，请稍后重试。',
+    'invalid_backup' when error.problems.isNotEmpty => [
       '备份无效',
       for (final issue in error.problems)
-        '${issue.key ?? '备份'} · ${issue.reason}',
+        '${issue.key ?? '备份'} · ${fieldProblem(issue.reason)}',
     ].join('\n'),
-    'too_large' => '数据超过了设备允许的大小。',
     _ => problem(error),
   };
 }
 
-String problem(Object error) {
-  if (error is FormatException) return error.message;
+String fieldProblem(String reason) => switch (reason) {
+  'type' => '类型有误',
+  'range' => '超出范围',
+  'step' => '不符合步长',
+  'choice' => '选项无效',
+  'length' => '文字过长',
+  'format' => '格式有误',
+  'constraint' => '与另一项冲突',
+  'scope' => '设置范围有误',
+  'unknown' => '未知设置',
+  'module' => '组件未就绪，请在 ThinkOS 设备上开启',
+  'not_installed' => '对应插件未安装',
+  'unknown_page' => '页面已移除',
+  'not_navigable' => '页面不能加入翻页',
+  'role_not_declared' => '页面不支持此角色',
+  'home_hidden' => '首页需要保留在翻页中',
+  'duplicate' => '页面重复',
+  _ => '设备无法应用此项',
+};
+
+bool _unreachable(Object error) =>
+    error is SocketException || error is TimeoutException;
+
+String? pluginRejectionReason(String? reason) => switch (reason) {
+  'revoked' => '这个插件版本已被撤回。',
+  'not-newer' => '插件版本不比已安装的更新。',
+  'blocked' => '设备禁止此插件申请的权限。',
+  'plugin-unavailable' => '此插件暂不可用。',
+  'trial-in-progress' => '设备正在试运行另一个插件版本。',
+  'blob-hash' => '插件文件校验失败。',
+  'activation' => '设备未能启用此插件。',
+  _ => null,
+};
+
+String problem(Object error, {bool deletingFile = false}) {
+  if (_unreachable(error)) return '连接失败，请检查设备与局域网。';
+  if (error is HttpException) return '未收到设备的完整响应，请重试。';
+  if (error is FormatException) {
+    return switch (error.message) {
+      'Invalid Link field' => '设备返回的数据格式有误。',
+      'Wrong byte length' ||
+      'Invalid Link encoding' ||
+      'Wrong nonce length' ||
+      'Invalid SAS input' => '配对信息格式有误。',
+      _ => error.message,
+    };
+  }
   if (error is LinkProblem) {
     return switch (error.code) {
+      'bad_request' => '设备无法识别这个请求。',
+      'invalid_args' => '操作参数无效。',
+      'invalid_settings' => '设置值无效。',
+      'invalid_deck' => '布局无效。',
+      'invalid_backup' => '备份无效。',
+      'not_found' => deletingFile ? '文件已不存在。' : '设备上找不到此项目。',
+      'unknown_target' => '设备不认识这个指令。',
+      'device_only' => '只能在设备上更改此项。',
       'certificate_changed' || 'identity_changed' => '设备身份已变更，请在设备旁重新配对。',
-      'pairing_closed' || 'pairing_timeout' => '请在设备的“ThinkOS 伙伴”设置中重新打开配对窗口。',
+      'pairing_closed' => '请在设备的“ThinkOS 伙伴”设置中重新打开配对窗口。',
+      'pairing_timeout' => '配对已超时，请重新配对。',
       'pairing_rejected' => '配对已被拒绝。',
       'pairing_busy' => '设备正在与另一个伙伴配对。',
       'locked' =>
@@ -66,19 +116,49 @@ String problem(Object error) {
       'unauthorized' => '此伙伴的配对已失效，请重新配对。',
       'too_many_clients' => '设备的配对列表已满。',
       'not_applicable' => '设备当前状态不支持此操作。',
-      'forbidden' => '当前角色没有此权限。',
+      'forbidden' => deletingFile ? '权限不足，设备不允许删除此文件。' : '权限不足，设备拒绝了此操作。',
+      'range_mismatch' => '文件传输位置不一致，请续传或重试。',
+      'too_many_transfers' => '设备的传输任务已满，请稍后再试。',
+      'too_many_items' => '项目数量超过设备上限。',
+      'hash_mismatch' => '文件校验失败，请重新传输。',
+      'busy' => '设备正忙，请稍后重试。',
+      'not_removable' => '设备不允许修改此插件。',
+      'consent_required' => '请先确认插件来源和权限。',
+      'consent_mismatch' => '插件来源或权限已更改，请重新确认。',
+      'plan_changed' => '恢复计划已更改，请重新预览。',
+      'rev_mismatch' => '设备上的内容已更改，请刷新后重试。',
+      'rev_required' => '缺少设备数据版本，请刷新后重试。',
+      'plugin_rejected' => pluginRejectionReason(error.reason) ?? '设备拒绝安装此插件。',
+      'rate_limited' => '请求过于频繁，请稍后重试。',
+      'cooldown' => '此操作刚刚执行过，请稍后重试。',
+      'internal' => '设备内部错误，请稍后重试。',
+      'unavailable' => deletingFile ? '设备暂时无法写入媒体库。' : '设备暂时无法完成此操作。',
       'no_space' => '空间不足，设备需要保留设置中的可用空间。',
       'unsupported_type' => '设备不能播放这种文件，或扩展名与内容不符。',
-      'too_large' => '文件超过该媒体类型的上限。',
+      'too_large' => '数据超过了设备允许的大小。',
       'album_owned_by_other' => '这个相册由另一个伙伴管理。',
       'source_changed' || 'source_unavailable' => '来源文件已移动或发生变化，请重新选择。',
       'proto_unsupported' => '协议版本不兼容，请更新伙伴。',
       'invalid_address' => '请输入局域网内的设备地址。',
       'native_pairing_required' => '首次配对请使用手机或电脑应用。',
-      _ => '连接失败，请检查设备与局域网。',
+      'unverified_peer' => '尚未验证设备身份，请重新连接。',
+      'tls_failed' => '无法建立与设备的加密连接。',
+      'closed' => '连接已关闭，请重新连接。',
+      'bad_response' || 'bad_event' => '设备返回的数据格式有误。',
+      'incomplete_response' => '设备的响应不完整，请重试。',
+      'events_rejected' => '设备未接受状态订阅。',
+      'events_timeout' => '等待设备状态超时。',
+      'art_unavailable' => '设备无法提供封面。',
+      'command_failed' => '设备未能执行指令。',
+      'commit_failed' => '设备未能保存文件。',
+      _ when error.status != null =>
+        error.status! >= 500
+            ? '设备内部错误（HTTP ${error.status}）。'
+            : '设备未能完成请求（HTTP ${error.status}）。',
+      _ => '操作未完成，请重试。',
     };
   }
-  return '操作未完成，请检查设备连接及系统权限。';
+  return '操作未完成，请重试。';
 }
 
 final class SavedDevice {
@@ -383,16 +463,12 @@ class Devices extends ChangeNotifier {
               storageError = '无法保存配对状态。';
             }
           }
-          label =
-              error is LinkProblem &&
-                  (error.status == 401 ||
-                      error.code == 'certificate_changed' ||
-                      error.code == 'identity_changed')
-              ? problem(error)
-              : [
+          label = _unreachable(error)
+              ? [
                   '离线',
                   if (descriptions[item.id] case final info?) info.apk.version,
-                ].join(' · ');
+                ].join(' · ')
+              : problem(error);
         } finally {
           link?.close();
         }
