@@ -20,9 +20,16 @@ String formatBytes(int n) => n >= 1 << 30
 const _roots = {'pictures': '照片', 'music': '音乐', 'movies': '视频'};
 
 class MediaPage extends StatefulWidget {
-  const MediaPage(this.devices, this.id, {super.key});
+  const MediaPage(
+    this.devices,
+    this.id, {
+    super.key,
+    this.chooseSaveLocation = getSaveLocation,
+  });
   final Devices devices;
   final String id;
+  final Future<FileSaveLocation?> Function({String? suggestedName})
+  chooseSaveLocation;
   @override
   State<MediaPage> createState() => _MediaPageState();
 }
@@ -316,7 +323,7 @@ class _MediaPageState extends State<MediaPage> {
   }
 
   Future<void> save(LinkLibraryItem item) async {
-    final where = await getSaveLocation(suggestedName: item.name);
+    final where = await widget.chooseSaveLocation(suggestedName: item.name);
     if (where == null) return;
     final temp = File('${where.path}.${newClientId()}.part');
     final output = await temp.open(mode: FileMode.write);

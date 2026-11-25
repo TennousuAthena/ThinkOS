@@ -43,7 +43,7 @@ extension ManagementClient on ThinkosLink {
   }) async {
     await _json(
       'POST',
-      'plugins/$id/${update ? "update" : "install"}',
+      linkRoute('plugins', id, update ? 'update' : 'install'),
       language: language,
       timeout: const Duration(seconds: 32),
       body: LinkPluginInstall(consent: consent).toJson(),
@@ -53,14 +53,18 @@ extension ManagementClient on ThinkosLink {
   Future<void> pluginAuto(String id, bool on) async {
     await _json(
       'PUT',
-      'plugins/$id/auto',
+      linkRoute('plugins', id, 'auto'),
       body: LinkPluginAuto(on: on).toJson(),
       maximum: LinkLimits.backupBytes,
     );
   }
 
   Future<void> removePlugin(String id) async {
-    await _json('DELETE', 'plugins/$id', maximum: LinkLimits.backupBytes);
+    await _json(
+      'DELETE',
+      linkRoute('plugins', id),
+      maximum: LinkLimits.backupBytes,
+    );
   }
 
   Future<Map<String, Object?>> updateStatus() => _json('GET', 'update');

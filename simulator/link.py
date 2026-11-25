@@ -74,6 +74,23 @@ def wire_string(value, maximum, minimum=0):
     return isinstance(value, str) and minimum <= len(value.encode()) <= maximum
 
 
+def url_component(raw):
+    if re.search(r'%(?![a-fA-F0-9]{2})', raw):
+        raise Fault(400, 'bad_request')
+    return urllib.parse.unquote(raw)
+
+
+def link_query(raw):
+    result = {}
+    for field in filter(None, raw.split('&')):
+        key, _, value = field.partition('=')
+        key = url_component(key.replace('+', ' '))
+        if key in result:
+            raise Fault(400, 'bad_request')
+        result[key] = url_component(value.replace('+', ' '))
+    return result
+
+
 def management_feature(method, route):
     if method == 'GET' and route in ('plugins', 'plugins/catalog', 'update', 'diagnostics', 'backup'):
         return route.split('/')[0]
@@ -833,7 +850,9 @@ class Handler(BaseHTTPRequestHandler):
         self.language=None
         try:
             target=urllib.parse.urlsplit(self.path)
-            route=target.path.removeprefix(LINK_PREFIX)
+            parts = [url_component(part) for part in target.path.removeprefix(LINK_PREFIX).split('/')]
+            if any('/' in part for part in parts): raise Fault(400, 'bad_request')
+            route = '/'.join(parts)
             feature = management_feature(self.command, route)
             restore = self.command == 'POST' and target.path in (LINK_PREFIX + 'restore', LINK_PREFIX + 'restore/preview')
             chunk=self.command=='PUT' and route.startswith('transfers/')
@@ -850,8 +869,8 @@ class Handler(BaseHTTPRequestHandler):
             if not device.enabled or self.server.endpoint.server is not self.server:
                 self.close_connection=True
                 return
-            if target.path!=LINK_PREFIX+route: raise Fault(404,'not_found')
-            if route=='events' and self.command=='GET': return self.events(device,urllib.parse.parse_qs(target.query).get('ticket',[''])[0])
+            if not target.path.startswith(LINK_PREFIX): raise Fault(404,'not_found')
+            if route=='events' and self.command=='GET': return self.events(device,link_query(target.query).get('ticket',''))
             with device.cv:
                 identity=dict(deviceId=device.id,name=device.name,model=device.model,apk=device.apk,api=27)
                 if route=='hello' and self.command=='GET': return self.respond(200,dict(**identity,proto=LINK_VERSION,protoMin=LINK_VERSION,pairing={'open':device.deadline>time.monotonic(),'methods':['qr','sas']}))
@@ -875,9 +894,8 @@ class Handler(BaseHTTPRequestHandler):
                     from .contracts import loads
                     from .link_settings import language
                     self.language = language(self.headers.get('Accept-Language'))
-                    pairs = urllib.parse.parse_qsl(target.query, keep_blank_values=True, max_num_fields=16)
-                    query = dict(pairs)
-                    if len(query) != len(pairs): raise Fault(400, 'bad_request')
+                    query = link_query(target.query)
+                    if len(query) > 16: raise Fault(400, 'bad_request')
                     try:
                         data = loads(raw) if raw else {}
                         if not isinstance(data, dict): raise ValueError('object')
@@ -901,7 +919,7 @@ class Handler(BaseHTTPRequestHandler):
                 if route.split('/')[0] in ('transfers','library','storage','screenshot','albums','logs'):
                     if client['role']!='owner': raise Fault(403,'forbidden')
                     try:
-                        reply=device.files.route(self,urllib.parse.unquote(route),dict(urllib.parse.parse_qsl(target.query)),cid,data)
+                        reply=device.files.route(self,route,link_query(target.query),cid,data)
                     except FileNotFoundError:
                         raise Fault(404, 'not_found')
                     except PermissionError:

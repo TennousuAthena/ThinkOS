@@ -20,19 +20,30 @@ COMMANDS = ('display.brightness', 'display.wake', 'mode.set', 'page.go', 'alert.
 
 
 def segment(raw):
-    value = unicodedata.normalize('NFC', raw)
-    if not 1 <= len(value.encode()) <= 255 or value.startswith('.') or any(c in '/\\:*?"<>|' or unicodedata.category(c) == 'Cc' for c in value):
+    value = existing_segment(unicodedata.normalize('NFC', raw))
+    if value.startswith('.'): raise Fault(400, 'bad_request')
+    if any(c in '\\:*?"<>|' for c in value): raise Fault(400, 'invalid_args')
+    return value
+
+
+def existing_segment(value):
+    if not 1 <= len(value.encode()) <= 255 or value in ('.', '..') or any(c == '/' or unicodedata.category(c) == 'Cc' for c in value):
         raise Fault(400, 'bad_request')
     return value
 
 
-def signature(root, name, head):
-    ext = name.rsplit('.', 1)[-1].lower()
-    formats = {
+def media_formats(head):
+    return {
         'pictures': {'jpg': head.startswith(b'\xff\xd8\xff'), 'jpeg': head.startswith(b'\xff\xd8\xff'), 'png':head.startswith(b'\x89PNG\r\n\x1a\n'), 'gif':head[:6] in (b'GIF87a',b'GIF89a'),'webp':head[:4]==b'RIFF' and head[8:12]==b'WEBP','bmp':head.startswith(b'BM')},
         'music': {'wav':head[:4]==b'RIFF' and head[8:12]==b'WAVE', 'flac':head.startswith(b'fLaC'),'m4a':head[4:8]==b'ftyp','mp3':head.startswith(b'ID3') or head[:1]==b'\xff','aac':head[:1]==b'\xff',**dict.fromkeys(('oga','ogg','opus'),head.startswith(b'OggS')),'mka':head.startswith(b'\x1aE\xdf\xa3'),**dict.fromkeys(('ac3','eac3'),head.startswith(b'\x0b\x77'))},
         'movies': {**dict.fromkeys(('m4v','mp4','mov','3gp'),head[4:8]==b'ftyp'),**dict.fromkeys(('mkv','webm'),head.startswith(b'\x1aE\xdf\xa3')),'avi':head[8:12]==b'AVI ','flv':head.startswith(b'FLV'),'ts':head[:1]==b'G',**dict.fromkeys(('mpg','mpeg','vob'),head.startswith(b'\0\0\1\xba'))}}
-    return formats[root].get(ext,False)
+
+
+EXTENSIONS = {root: set(formats) for root, formats in media_formats(b'').items()}
+
+
+def signature(root, name, head):
+    return media_formats(head)[root].get(name.rsplit('.', 1)[-1].lower(), False)
 
 
 class MediaStore:
@@ -45,7 +56,7 @@ class MediaStore:
         self.root_usage = {root: dict(bytes=0, files=0) for root in ROOTS}
         self.reserve=1024<<20
 
-    def path(self,root,raw,allow_empty=False):
+    def path(self,root,raw,allow_empty=False, *, existing=False):
         if root not in ROOTS: raise Fault(404,'not_found')
         base=self.base/root
         if raw=='' and allow_empty: return base
@@ -53,11 +64,12 @@ class MediaStore:
         if len(parts)>8: raise Fault(400,'bad_request')
         path=base
         for part in parts:
-            name=segment(part)
-            if path.is_dir():
-                matches=[p.name for p in path.iterdir() if unicodedata.normalize('NFC',p.name).casefold()==name.casefold()]
-                if len(matches)>1 or any(unicodedata.normalize('NFC',p)!=name for p in matches): raise Fault(409,'not_applicable')
-                if matches:name=matches[0]
+            name = existing_segment(part) if existing else segment(part)
+            if existing:
+                if not path.is_dir() or not any(p.name == name for p in path.iterdir()): raise Fault(404,'not_found')
+            elif path.is_dir():
+                matches=[p.name for p in path.iterdir() if p.name.casefold()==name.casefold()]
+                if any(match != name for match in matches) or (not matches and (path/name).exists()): raise Fault(409,'not_applicable')
             path=path/name
             if path.is_symlink():raise Fault(400,'bad_request')
         return path
@@ -103,7 +115,7 @@ class MediaStore:
             info=path.lstat()
         except FileNotFoundError:
             raise Fault(404,'not_found')
-        if not stat.S_ISREG(info.st_mode):raise Fault(404,'not_found')
+        if not stat.S_ISREG(info.st_mode) or path.suffix[1:].lower() not in EXTENSIONS[root]:raise Fault(404,'not_found')
         result=dict(path=path.relative_to(self.base/root).as_posix(),name=path.name,kind=ROOTS[root][0],size=info.st_size,modifiedAt=int(info.st_mtime*1000))
         if path in self.hashes:result['sha256']=self.hashes[path]
         return result
@@ -182,6 +194,7 @@ class MediaStore:
             desired=data['items'];name=segment(data['name']);rev=data['rev']
             if old and old['ownerClientId']!=client:raise Fault(409,'album_owned_by_other')
             if len(desired)>300:raise Fault(413,'too_many_items')
+            for item in desired: segment(item['name'])
             if len({i['name'] for i in desired})!=len(desired) or any(not re.fullmatch('[a-f0-9]{64}',i['sha256']) or i['name']!=i['sha256'][:16]+'.jpg' or not 0<i['size']<=30<<20 for i in desired):raise Fault(400,'bad_request')
             if not old and directory.exists():raise Fault(409,'not_applicable')
             same=old and old['name']==name and old['items']==desired
@@ -204,13 +217,26 @@ class MediaStore:
         if not parts or parts[0] not in ROOTS:raise Fault(404,'not_found')
         root=parts[0];method=handler.command
         if len(parts)==1 and method=='GET':
-            directory=self.path(root,query.get('dir',''),True);limit=int(query.get('limit','100'));cursor=query.get('cursor','')
+            directory=self.path(root,query.get('dir',''),True,existing=True);limit=int(query.get('limit','100'));cursor=query.get('cursor','')
             if not 1<=limit<=200:raise Fault(400,'bad_request')
             if not directory.is_dir():raise Fault(404,'not_found')
-            paths=sorted(p for p in directory.iterdir() if not p.is_symlink() and not p.name.startswith('.') and p.name>cursor);page=paths[:limit]
-            return 200,dict(dirs=[p.name for p in page if p.is_dir()],items=[self.item(root,p) for p in page if p.is_file()],nextCursor=page[-1].name if len(paths)>limit else None)
+            names = set()
+            for entry in directory.iterdir():
+                if entry.is_symlink(): continue
+                if not entry.is_dir() and not (entry.is_file() and entry.suffix[1:].lower() in EXTENSIONS[root]): continue
+                try: name = existing_segment(entry.name)
+                except Fault: continue
+                if name.encode('utf-16-be') > cursor.encode('utf-16-be'):
+                    names.add(name)
+            ordered = sorted(names, key=lambda name: name.encode('utf-16-be'))
+            dirs, items = [], []
+            for name in ordered[:limit]:
+                entry = directory / name
+                if entry.is_dir(): dirs.append(name)
+                elif entry.is_file(): items.append(self.item(root,entry))
+            return 200,dict(dirs=dirs,items=items,nextCursor=ordered[limit-1] if len(ordered)>limit else None)
         if parts[1:]!=['file']:raise Fault(404,'not_found')
-        path=self.path(root,query['path']);item=self.item(root,path)
+        path=self.path(root,query['path'],existing=True);item=self.item(root,path)
         if method=='DELETE':
             if root=='pictures' and query['path'].split('/')[0] in self.albums:raise Fault(409,'not_applicable')
             path.unlink();self.hashes.pop(path,None);self.event('library',root=root);return 204,None
@@ -218,7 +244,7 @@ class MediaStore:
         size=item['size'];first=0;end=size-1;rng=handler.headers.get('Range')
         if rng:
             match=re.fullmatch(r'bytes=(\d*)-(\d*)',rng)
-            if not match or not any(match.groups()):raise Fault(416,'bad_request')
+            if not match or not any(match.groups()):raise Fault(416,'range_mismatch')
             a,b=match.groups();first=int(a) if a else max(0,size-int(b));end=min(size-1,int(b)) if a and b else size-1
             if first>end:raise Fault(416,'range_mismatch')
         handler.send_response(206 if rng else 200);handler.send_header('Content-Type','application/octet-stream');handler.send_header('Accept-Ranges','bytes');handler.send_header('Content-Length',str(end-first+1))
@@ -271,7 +297,7 @@ class MediaStore:
             queue=args['items'];start=args['start'];
             if not 1<=start<=len(queue)<=200:raise Fault(400,'invalid_args')
             if device.state['mode']=='sleep':raise Fault(409,'not_applicable')
-            for row in queue:self.item(row['root'],self.path(row['root'],row['path']))
+            for row in queue:self.item(row['root'],self.path(row['root'],row['path'],existing=True))
             row=queue[start-1];device.patch(media=dict(device.state['media'],state='playing',kind=ROOTS[row['root']][0],title=Path(row['path']).name,queueIndex=start,queueLength=len(queue),positionMs=0))
         elif target.startswith('plugin.') and target in COMMANDS:
             if target=='plugin.player.toggle':device.patch(media=dict(device.state['media'],state='paused' if device.state['media']['state']=='playing' else 'playing'))

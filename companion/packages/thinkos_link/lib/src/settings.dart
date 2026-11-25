@@ -12,7 +12,7 @@ extension LinkSettings on ThinkosLink {
   }) async => LinkSettingsPage.fromJson(
     await _json(
       'GET',
-      'settings/' + scope,
+      linkRoute('settings', scope),
       language: language,
       maximum: 2 << 20,
     ),
@@ -26,7 +26,7 @@ extension LinkSettings on ThinkosLink {
   }) async => LinkSettingsPage.fromJson(
     await _json(
       'PATCH',
-      'settings/' + scope,
+      linkRoute('settings', scope),
       body: LinkSettingsPatch(values: values).toJson(),
       revision: rev,
       language: language,
@@ -42,7 +42,7 @@ extension LinkSettings on ThinkosLink {
   }) async => LinkSettingsPage.fromJson(
     await _json(
       'POST',
-      'settings/' + scope + '/reset',
+      linkRoute('settings', scope, 'reset'),
       body: LinkSettingsReset(keys: keys).toJson(),
       revision: rev,
       language: language,
@@ -56,7 +56,7 @@ extension LinkSettings on ThinkosLink {
   }) async => LinkSettingChoices.fromJson(
     await _json(
       'GET',
-      'choices/' + source,
+      linkRoute('choices', source),
       language: language,
       maximum: 2 << 20,
     ),

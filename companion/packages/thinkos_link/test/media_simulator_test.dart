@@ -76,6 +76,53 @@ void main() {
   Matcher problem(String code) =>
       throwsA(isA<LinkProblem>().having((e) => e.code, 'code', code));
 
+  test('portable names and cursor round trip through the simulator', () async {
+    const directory = "目录 +%2B &#='＂🎵 Ａ";
+    const first = "(1) +%&#='“引号”［Ａ］🎵 Cafe\u0301.flac";
+    const second = '第二首.flac';
+    final payloads = <String, Uint8List>{};
+    for (final name in [first, second]) {
+      final bytes = Uint8List.fromList([
+        0x66,
+        0x4c,
+        0x61,
+        0x43,
+        payloads.length,
+      ]);
+      final transfer = (await owner.createTransfer(
+        LinkTransferRequest(
+          root: 'music',
+          dir: directory,
+          name: name,
+          size: bytes.length,
+          sha256: sha256.convert(bytes).toString(),
+        ),
+      )).transfer!;
+      await owner.putChunk(transfer.id, 0, bytes.length, bytes);
+      final installed = await owner.finishTransfer(transfer.id);
+      expect(installed.name, name.replaceAll('e\u0301', 'é'));
+      payloads[installed.path] = bytes;
+    }
+    final firstPage = await owner.library('music', dir: directory, limit: 1);
+    final next = await owner.library(
+      'music',
+      dir: directory,
+      cursor: firstPage.nextCursor,
+      limit: 1,
+    );
+    expect(firstPage.nextCursor, firstPage.items.single.name);
+    for (final item in [firstPage.items.single, next.items.single]) {
+      final download = await owner.readRange('music', item.path, 0, item.size);
+      expect(sha256.convert(download), sha256.convert(payloads[item.path]!));
+      await owner.deleteFile('music', item.path);
+      await expectLater(
+        owner.readRange('music', item.path, 0, 1),
+        problem('not_found'),
+      );
+    }
+    expect((await owner.library('music', dir: directory)).items, isEmpty);
+  });
+
   test(
     'device settings replay unrelated edits and ask about competing writes',
     () async {

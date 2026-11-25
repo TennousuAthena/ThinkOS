@@ -42,7 +42,7 @@ extension LinkFiles on ThinkosLink {
   }
 
   Future<LinkTransferStatus> transferStatus(String id) async {
-    final result = await _fileRequest('GET', 'transfers/$id');
+    final result = await _fileRequest('GET', linkRoute('transfers', id));
     return LinkTransferStatus.fromJson(result.data as Map<String, Object?>);
   }
 
@@ -54,7 +54,7 @@ extension LinkFiles on ThinkosLink {
       throw const LinkProblem('range_mismatch');
     final result = await _fileRequest(
       'PUT',
-      'transfers/$id',
+      linkRoute('transfers', id),
       bytes: bytes,
       range: 'bytes $start-${start + bytes.length - 1}/$size',
     );
@@ -67,7 +67,7 @@ extension LinkFiles on ThinkosLink {
     while (true) {
       final result = await _fileRequest(
         'POST',
-        'transfers/$id/commit',
+        linkRoute('transfers', id, 'commit'),
         body: {},
       );
       if (result.status == 200)
@@ -76,7 +76,7 @@ extension LinkFiles on ThinkosLink {
       var state = 'committing';
       while (state == 'committing') {
         await Future<void>.delayed(const Duration(milliseconds: 400));
-        final status = await _fileRequest('GET', 'transfers/$id');
+        final status = await _fileRequest('GET', linkRoute('transfers', id));
         final data = status.data as Map<String, Object?>;
         state = LinkTransferStatus.fromJson(data).state;
         if (state == 'error')
@@ -88,12 +88,24 @@ extension LinkFiles on ThinkosLink {
   }
 
   Future<void> cancelTransfer(String id) async {
-    await _fileRequest('DELETE', 'transfers/$id');
+    await _fileRequest('DELETE', linkRoute('transfers', id));
   }
 
   Future<LinkStorage> storageInfo() async => LinkStorage.fromJson(
     (await _fileRequest('GET', 'storage')).data as Map<String, Object?>,
   );
+  Future<List<Map<String, Object?>>> logs({
+    int since = 0,
+    int limit = 100,
+  }) async =>
+      ((await _fileRequest(
+                'GET',
+                'logs',
+                query: {'since': '$since', 'limit': '$limit'},
+              )).data
+              as List)
+          .cast<Map<String, Object?>>();
+
   Future<LinkLibraryPage> library(
     String root, {
     String dir = '',
@@ -102,7 +114,7 @@ extension LinkFiles on ThinkosLink {
   }) async => LinkLibraryPage.fromJson(
     (await _fileRequest(
           'GET',
-          'library/$root',
+          linkRoute('library', root),
           query: {
             'dir': dir,
             'limit': '$limit',
@@ -112,7 +124,11 @@ extension LinkFiles on ThinkosLink {
         as Map<String, Object?>,
   );
   Future<void> deleteFile(String root, String path) async {
-    await _fileRequest('DELETE', 'library/$root/file', query: {'path': path});
+    await _fileRequest(
+      'DELETE',
+      linkRoute('library', root, 'file'),
+      query: {'path': path},
+    );
   }
 
   Future<Uint8List> readRange(
@@ -126,7 +142,7 @@ extension LinkFiles on ThinkosLink {
       throw const LinkProblem('range_mismatch');
     final result = await transport.request(
       'GET',
-      'library/$root/file',
+      linkRoute('library', root, 'file'),
       token: token,
       query: {'path': path},
       range: 'bytes=$start-${start + length - 1}',
@@ -144,11 +160,15 @@ extension LinkFiles on ThinkosLink {
           .toList();
   Future<LinkAlbumMissing> syncAlbum(String id, LinkAlbumUpdate update) async =>
       LinkAlbumMissing.fromJson(
-        (await _fileRequest('PUT', 'albums/$id', body: update.toJson())).data
+        (await _fileRequest(
+              'PUT',
+              linkRoute('albums', id),
+              body: update.toJson(),
+            )).data
             as Map<String, Object?>,
       );
   Future<void> deleteAlbum(String id) async {
-    await _fileRequest('DELETE', 'albums/$id');
+    await _fileRequest('DELETE', linkRoute('albums', id));
   }
 
   Future<void> playQueue(String root, List<String> paths, {int start = 1}) =>

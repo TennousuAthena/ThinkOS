@@ -197,7 +197,7 @@ final class ThinkosLink {
   Future<void> remove(String id) async {
     if (id != 'self' && !RegExp(r'^[a-f0-9-]{36}$').hasMatch(id))
       throw const FormatException('无效的伙伴标识');
-    await _json('DELETE', 'clients/$id');
+    await _json('DELETE', linkRoute('clients', id));
     if (id == 'self') token = null;
   }
 

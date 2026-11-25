@@ -4,6 +4,16 @@ import 'dart:typed_data';
 import 'sas.dart';
 import 'link_models.dart';
 
+String linkComponent(String value) =>
+    Uri.encodeQueryComponent(value).replaceAll('+', '%20');
+
+String linkRoute(String group, String id, [String? action]) {
+  if (id.isEmpty || id == '.' || id == '..') {
+    throw const LinkProblem('invalid_args');
+  }
+  return [group, linkComponent(id), ?action].join('/');
+}
+
 final class LinkAddress {
   const LinkAddress(this.host, this.port);
   final String host;

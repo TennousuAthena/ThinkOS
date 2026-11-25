@@ -53,12 +53,15 @@ void main() {
       addTearDown(peer.close);
       var status = 204;
       var body = '';
+      const special = " +%&#='\"🎵Ａé/e\u0301";
+      const encoded =
+          '%20%2B%25%26%23%3D%27%22%F0%9F%8E%B5%EF%BC%A1%C3%A9%2Fe%CC%81';
       late Uri target;
       server.listen((request) async {
         target = request.uri;
         if (target.path.endsWith('/events/ticket')) {
           request.response.write(
-            jsonEncode({'ticket': 'test-ticket', 'expiresInMs': 30000}),
+            jsonEncode({'ticket': special, 'expiresInMs': 30000}),
           );
         } else {
           if (target.path.endsWith('/events'))
@@ -84,6 +87,45 @@ void main() {
       body = jsonEncode({
         'error': {'code': 'forbidden', 'message': 'denied'},
       });
+      Future<void> address(Future<dynamic> call, String targetRoute) async {
+        await expectLater(call, fault('forbidden', 403));
+        expect(target.toString(), '/link/v1/$targetRoute');
+      }
+
+      await address(
+        peer.library('music', dir: special, cursor: special),
+        'library/music?dir=$encoded&limit=100&cursor=$encoded',
+      );
+      await address(
+        peer.readRange('music', special, 0, 1),
+        'library/music/file?path=$encoded',
+      );
+      await address(
+        peer.deleteFile('music', special),
+        'library/music/file?path=$encoded',
+      );
+      await address(peer.deleteAlbum(special), 'albums/$encoded');
+      await address(peer.cancelTransfer(special), 'transfers/$encoded');
+      await address(peer.pluginAuto(special, false), 'plugins/$encoded/auto');
+      await address(peer.settingsPage(special), 'settings/$encoded');
+      await address(peer.settingChoices(special), 'choices/$encoded');
+      await address(
+        peer.pluginCatalog(query: special, tag: special),
+        'plugins/catalog?query=$encoded&tag=$encoded&offset=0&limit=50',
+      );
+      await address(peer.diagnostics(logs: true), 'diagnostics?logs=1');
+      await address(peer.backup(location: true), 'backup?location=1');
+      await address(peer.logs(since: 12, limit: 23), 'logs?since=12&limit=23');
+      await address(peer.storageInfo(), 'storage');
+      await peer.transport.request('GET', 'screenshot', token: peer.token);
+      expect(target.toString(), '/link/v1/screenshot');
+      await peer.transport.request(
+        'GET',
+        'logs',
+        token: peer.token,
+        query: {special: special},
+      );
+      expect(target.query, '$encoded=$encoded');
       await expectLater(
         peer.deleteFile('music', path),
         fault('forbidden', status),
@@ -97,6 +139,7 @@ void main() {
         peer.watch(reconnect: false).first,
         fault('forbidden', status),
       );
+      expect(target.query, 'ticket=$encoded');
       status = 500;
       for (final malformed in ['', '<html>error</html>', '[]']) {
         body = malformed;

@@ -119,7 +119,12 @@ final class _NativeTransport implements LinkTransport {
     path: '/link/v1/$route',
     query: query == null || query.isEmpty
         ? null
-        : Uri(queryParameters: query).query.replaceAll('+', '%20'),
+        : query.entries
+              .map(
+                (entry) =>
+                    '${linkComponent(entry.key)}=${linkComponent(entry.value)}',
+              )
+              .join('&'),
   );
 
   @override

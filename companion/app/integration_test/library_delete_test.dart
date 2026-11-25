@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:file_selector/file_selector.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,6 +60,96 @@ void main() {
       await emit('ready $pid');
       if (!await input.moveNext()) return;
       final config = jsonDecode(input.current) as Map<String, dynamic>;
+      if (config['phase'] == 'encoding') {
+        final record = SavedDevice.read(config);
+        devices.saved[record.id] = record;
+        devices.clientId = config['client'] as String;
+        final tag = config['tag'] as String;
+        expect(tag, matches(r'^LF[0-9a-f]{8}$'));
+        final saved = File('${sandbox.path}/download.bin');
+        String? expectedName;
+        await binding.setSurfaceSize(const Size(800, 1100));
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaPage(
+              devices,
+              record.id,
+              chooseSaveLocation: ({String? suggestedName}) async {
+                expect(suggestedName, expectedName);
+                return FileSaveLocation(saved.path);
+              },
+            ),
+          ),
+        );
+        await until(
+          () =>
+              find.byType(ChoiceChip).evaluate().isNotEmpty &&
+              find.byType(LinearProgressIndicator).evaluate().isEmpty,
+        );
+        await emit('next');
+        while (await input.moveNext()) {
+          final fixture = jsonDecode(input.current) as Map<String, dynamic>;
+          if (fixture['done'] == true) break;
+          final name = fixture['name'] as String,
+              folder = fixture['folder'] as String;
+          expect(name, startsWith('$tag '));
+          if (folder.isNotEmpty) expect(folder, startsWith('$tag '));
+          expectedName = name;
+          final root = {
+            'music': '音乐',
+            'movies': '视频',
+            'pictures': '照片',
+          }[fixture['root']]!;
+          final chip = find.widgetWithText(ChoiceChip, root);
+          await tester.ensureVisible(chip);
+          await tester.tap(chip);
+          if (folder.isNotEmpty) {
+            final directory = find.widgetWithText(ListTile, folder);
+            await until(() => directory.evaluate().isNotEmpty);
+            await tester.ensureVisible(directory);
+            await tester.tap(directory);
+          }
+          final row = find.widgetWithText(ListTile, name);
+          await until(() => row.evaluate().isNotEmpty);
+          Future<void> menu(String action) async {
+            await tester.ensureVisible(row);
+            await tester.tap(
+              find.descendant(
+                of: row,
+                matching: find.byType(PopupMenuButton<String>),
+              ),
+            );
+            await until(() => find.text(action).evaluate().isNotEmpty);
+            await tester.pump(const Duration(milliseconds: 350));
+            await tester.tap(find.text(action));
+          }
+
+          await menu('取回文件');
+          await until(
+            () =>
+                saved.existsSync() &&
+                find.byType(LinearProgressIndicator).evaluate().isEmpty,
+          );
+          final digest = (await sha256.bind(saved.openRead()).first).toString();
+          expect(digest, fixture['sha256']);
+          await saved.delete();
+          await menu('从设备删除');
+          final confirm = find.widgetWithText(TextButton, '删除');
+          await until(() => confirm.evaluate().isNotEmpty);
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.tap(confirm);
+          await until(
+            () =>
+                row.evaluate().isEmpty &&
+                find.byType(LinearProgressIndicator).evaluate().isEmpty,
+          );
+          expect(find.byIcon(Icons.refresh), findsNothing);
+          await emit('verified $digest');
+        }
+        await tester.pumpWidget(const SizedBox());
+        await emit('done');
+        return;
+      }
       final name = config['fixture'] as String;
       if (!RegExp(r'^LF[0-9a-f]{8} ui-(before|after|missing) adb UI ')
           .hasMatch(name)) {
