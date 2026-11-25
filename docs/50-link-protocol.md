@@ -276,7 +276,7 @@ POST /link/v1/pair/sas/confirm
 
 - P2：见 §16。
 - P3：设置见 §17，桌面布局见 §18。
-- P4：插件、系统、诊断、备份。
+- P4：插件、更新、诊断、备份见 §19。
 - P5：网页版的首次信任、配对与会话。前提：浏览器既不能锁定证书也读不到指纹，核对码防不住第一次连接时的中间人。所以网页版默认角色是 `control`（ADR-050），升为 `owner` 要在设备上再确认一次；剩下的风险写进威胁模型。
 
 ## 16. P2：传输、媒体库、相册与更多指令
@@ -503,3 +503,116 @@ Content-Range: bytes <起>-<止>/<总长>
 - 配置文件损坏或处于安全模式时，按默认运行，不崩。
 - `tiles.apps` 可以排序和隐藏，`launcher` 改不了。默认配置下，白天和夜里的翻页、隐藏和切换，与改动前的记录（`artifacts/link/LINK-3b/reference-layout.json`、`before-role-transitions.log`）一致。`clock.face` 同时设为待机和睡眠时，夜里不隐藏它，也不会在它自己身上反复切换。
 - 在设备上“恢复默认布局”，结果与 `DELETE` 一致，伙伴收到 `deck` 事件。
+
+## 19. P4：插件、更新、诊断、备份（LINK-4）
+
+> 2026-11-25 定，ADR-050，计划见 `49` §13 P4。完成后 `features` 增加 `plugins`、`update`、`diagnostics`、`backup`。
+
+### 19.1 原则与不做的事
+
+- 全部只给 `owner`，`control` 回 403。
+- 遵守 §13：远程请求不在设备屏幕上弹界面，也不做要求设备上真实点按的操作。所以 P4 **不做**：
+  - 立即安装系统更新（会重启应用，只能在设备上做，或等“自动安装更新”在安静时段做）；
+  - 关机、重启（`thinkos-power` 的关机要真实点按，重启没有现成命令）；
+  - 开发推送（把没签名的插件推到设备上，需要在设备上确认，等以后单独设计）；
+  - 停用某个插件（设备上没有这个概念，卸载就是停用）。
+- 安装和更新插件的确认由伙伴上的用户给出（D4、ADR-050），见 §19.2，设备屏幕上不出现确认框。只有签名仓库里的插件走这条路；`system.*` 权限的插件仓库本来就不收，这里也装不了。
+
+### 19.2 插件
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /link/v1/plugins` | `{rev, items: [{id, name, version, source, removable, autoUpdate?, pages: [页面键], permissions: [], update?: {version}}]}`。`source`：`builtin`（出厂自带）、`registry`（从签名仓库装的）、`local`（从目录装的，只读）。`autoUpdate` 只有 `registry` 的有 |
+| `GET /link/v1/plugins/catalog` | 查询参数 `query`、`tag`、`offset`、`limit`（最多 50）、`refresh`。返回设备签名目录的一页，字段和 `tos.plugins.catalog()` 一样：`{items: [{id, name, summary, author, repo, license, tier, version, commit, digest, size, permissions, why, tags, installed, update, revoked, error}], total, offset, configured, refreshing, error, expired}`。文字按请求语言 |
+| `POST /link/v1/plugins/{id}/install`、`…/update` | 体 `{"consent": {"commit": "…", "permissions": ["…"]}}`。设备本来要用户确认的情况（第一次安装、权限变多、来源仓库变了）必须带 `consent`，其余可省略。成功受理回 202 `{"state": "installing"}` |
+| `PUT /link/v1/plugins/{id}/auto` | 体 `{"on": true}`，开关这个插件的自动更新 |
+| `DELETE /link/v1/plugins/{id}` | 卸载。只有 `source` 为 `registry` 的可以，其它回 409 `not_removable`。回 200，内容同 `GET /link/v1/plugins` |
+
+- **确认怎么给**：伙伴先从 `catalog` 拿到这个插件现在的 `commit` 和 `permissions`，给用户看来源、权限和原因（`why`），用户确认后，原样带回 `consent`。设备拿自己刚验过签名的目录再算一遍：`commit` 和权限列表一个字都不能差，不然回 409 `consent_mismatch`，带当前的 `offer`，伙伴重新给用户看。需要确认但没带 `consent`，回 428 `consent_required`，也带 `offer`。设备上不弹任何东西。
+- 安装是后台任务：同一时间只有一个，再来回 409 `busy`。进度和结果经事件 `plugin` 发出，也可以 `GET /link/v1/plugins` 看。设备此刻不能装（正在放视频或投屏、插件数达到上限、目录暂不可用）回 503 `unavailable`；目录里把这个版本撤销了、版本不比已装的新等，回 422 `plugin_rejected`，`reason` 取设备给出的原因。
+- 安装、卸载后页面会变，布局按 §18 处理（新装插件的页面接在翻页末尾，卸载的条目被忽略），并发 `deck` 事件。设备上这一刻显示的页面不跳。
+- 设备断网、目录过期或没配置时：`catalog` 回 `configured` 和 `expired` 的真实状态，安装回 503。已装插件照常运行。
+
+### 19.3 系统更新
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /link/v1/update` | 设备公开的更新状态，就是 `shared/schema/update/status.json` 的文档，原样返回（版本、通道、阶段、能否检查和下载、系统组件清单等） |
+| `POST /link/v1/update/check` | 检查更新。回 202，结果看事件和 `GET`。`can_check` 为假时回 409 `not_applicable` |
+| `POST /link/v1/update/download` | 下载已经找到的新版本（只下载，不安装）。回 202。`can_download` 为假、或者设备正在放视频或投屏时回 409 `not_applicable` |
+
+- 没有安装的路由，`POST …/update/install` 回 404。伙伴在 `can_install` 为真时只提示“新版已下载，请在设备上安装，或等安静时段自动安装”。
+- “自动安装更新”是普通设置（`update.auto_install`），可以经 §17 改。
+- 事件 `{"type": "update"}`：状态变了，伙伴自己重新读 `GET`。每秒最多 1 条，最后一次变化之后一定会发。
+
+### 19.4 诊断
+
+`GET /link/v1/diagnostics` 返回一份给人看的诊断包，不超过 256 KiB：
+
+```json
+{
+  "generatedAt": 1795600000000,
+  "app": {"version": "0.1.47", "code": 1047, "api": 15},
+  "device": {"model": "starfire", "sdk": 27, "abi": "armeabi-v7a", "locale": "zh-Hans", "timezone": {"thinkos": "Asia/Shanghai", "android": "Asia/Hong_Kong"}},
+  "modules": [{"id": "timesync", "version": "v1.1"}],
+  "link": {"enabled": true, "port": 8766, "clients": 1},
+  "plugins": [{"id": "weather", "version": "0.1.0", "source": "builtin", "state": "running"}],
+  "overrides": {"system": ["units.system", "location.name"], "plugins": {"weather": ["interval"]}},
+  "crashes": {"count": 0, "last": null},
+  "storage": {"freeBytes": 3221225472, "reserveBytes": 1073741824},
+  "update": {}
+}
+```
+
+- `plugins[].state`：`running`、`stopped` 或 `error`（带 `error`，是设备给出的简短原因）。`update` 同 §19.3 的状态。
+- **不含**：令牌、密钥、`secret` 字段、任何设置的值（`overrides` 只列改过的键名，因为地点等设置涉及隐私）、完整的网络地址、别的应用的信息。
+- 查询参数 `logs=1` 时另加 `logs`：最近最多 500 条应用日志，同 `GET /link/v1/logs`。
+- 日志和截屏仍用 §16.6 的端点。
+
+### 19.5 备份与恢复
+
+备份是一份 JSON（`thinkos-backup`），不超过 1 MiB：
+
+```json
+{
+  "format": "thinkos-backup", "version": 1, "model": "starfire", "api": 15,
+  "settings": {"system": {"units.system": "metric"}, "plugins": {"weather": {"interval": 30}}},
+  "deck": {"order": [], "hidden": [], "roles": {}},
+  "plugins": [{"id": "radio2", "version": "1.0.0", "repo": "owner/repo", "commit": "…"}]
+}
+```
+
+- `GET /link/v1/backup`，查询参数 `location=1` 时才带地点（`location.*` 各项），默认不带：地点是隐私，由伙伴问了用户再要。
+- **只含**：设备上改过的系统设置和插件设置（“设备上修改”层）、布局配置（没有就是 `null`）、从仓库装的插件清单（`source` 为 `registry`，只记来源，不含文件）。
+- **永不含**：`secret` 字段、`link.*` 和其它只能在设备上改的字段、`onboarding.*` 这类内部进度、令牌和配对记录、设备身份和证书、媒体库里的文件和相册（照片、音乐在 `library` 里单独取，相册由伙伴按自己的同步来源重新同步）。
+- 恢复分两步，让用户先看到会改什么：
+  1. `POST /link/v1/restore/preview`，体是备份。设备逐项按 §17、§18 的规则校验，回 `{planId, settings: {changes: [{scope, key, from, to}], rejected: [{scope, key, reason}]}, deck: {change: bool, problems: [{key?, reason}]}, plugins: {missing: [{id, version, offer}], installed: [id]}}`。`planId` 是这份计划的摘要。`rejected` 的原因同 §17.2（`unknown`、`type`、`range` 等），备份来自别的型号时，这里的键可能不认识。`offer` 为真表示设备的目录里现在有它，可以按 §19.2 去装。
+  2. `POST /link/v1/restore`，体 `{"planId": "…", "backup": {…}}`。设备重新算一遍计划，摘要不同回 409 `plan_changed`（这中间设备上有人改过设置）。相同就应用：每个范围的设置原子写入（有一项不合法，这个范围一项都不写，并在回应里列出），布局按 §18 写，不立刻换屏幕。回 200，内容同 preview 的 `settings`、`deck`，另有 `applied`。
+- 恢复不装插件。`plugins.missing` 交给伙伴，让用户逐个按 §19.2 确认安装。不碰 `link.*`、不碰令牌和配对。
+- 这两个请求的体最大 1 MiB（§8 的 64 KiB 上限对它们放宽）。
+- 备份不加密。伙伴把它当作普通文件交给用户，提示里要写明含不含地点。
+
+### 19.6 事件
+
+| 事件 | 说明 |
+|---|---|
+| `{"type": "plugins", "rev"}` | 已装插件变了（装、卸、更新、自动更新）。伙伴重新读 `GET /link/v1/plugins`。每秒最多 1 条，最后一次变化之后一定会发 |
+| `{"type": "plugin", "id", "state", "error"?}` | 一次安装的进度：`installing`、`installed`、`failed`。每个插件每秒最多 2 条 |
+| `{"type": "update"}` | 见 §19.3 |
+
+### 19.7 新增错误码
+
+| HTTP | code |
+|---|---|
+| 400 | `invalid_backup`（带 `problems`） |
+| 409 | `not_removable`、`consent_mismatch`、`plan_changed` |
+| 422 | `plugin_rejected` |
+| 428 | `consent_required` |
+
+### 19.8 测试要求
+
+- 插件列表和目录与同一语言下的 `tos.plugins.catalog()` 一致。目录用现有的本地签名夹具和局域网镜像（REG-2、REG-2b 的做法）；夹具用不上时，主机和 JVM 测试照做，真机项标“待人工”，不用别的办法冒充。
+- 安装：缺 `consent` 回 428；`consent` 和目录对不上回 409；对上了才装；这几步设备屏幕上都没有出现界面。权限变多的更新也一样。卸载后布局和 `deck` 事件正确，设备上显示的页面不跳。
+- 更新：设备已是最新时，`check` 后状态是“已是最新”；没有安装路由；视频或投屏时 `download` 被拒。
+- 诊断：往设备里写几个哨兵值（`secret`、地点、完整地址），诊断包里一个都找不到。
+- 备份：往返一致（备份，改几项设置，恢复，和备份一致）；默认不含地点；`secret`、`link.*`、`onboarding.*`、令牌不在包里；备份里放进不认识的键，只被报告、不被写；`planId` 不符回 409；用别的型号的备份（模拟器）恢复，不认识的键被拒绝，其余成功；恢复前后设备状态按 §11H 的规矩存档和核对。
