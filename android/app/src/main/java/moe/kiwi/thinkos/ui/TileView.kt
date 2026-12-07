@@ -28,19 +28,39 @@ internal class TileView(
     var opens: String? = null
         private set
 
+    private class FaceTemplates(
+        val icon: Binding.Template,
+        val value: Binding.Template,
+        val label: Binding.Template,
+        val detail: Binding.Template,
+    ) {
+        fun affected(paths: Set<String>): Boolean =
+            icon.affected(paths) || value.affected(paths) || label.affected(paths) || detail.affected(paths)
+    }
+
+    private class RenderedFace(
+        val icon: String,
+        val value: String,
+        val label: String,
+        val detail: String,
+    )
+
     private var pageOwner = ""
     private var definition = JSONObject()
-    private var signature = ""
+    private var lastReference: JSONObject? = null
+    private var initialized = false
+    private var signature: String? = null
     private var size = "large"
     private var faceIndex = 0
-    private var faces = emptyList<Map<String, Binding.Template>>()
-    private var rendered = emptyList<Map<String, String>>()
+    private var faces = emptyList<FaceTemplates>()
+    private var rendered = emptyList<RenderedFace>()
     private var eligibleFaces = emptyList<Int>()
     private var cardColor: Binding.Template? = null
     private var pageColor: Binding.Template? = null
     private var badgeTemplate = Binding.compile("")
     private val warnings = mutableMapOf<String, String>()
     private var palette = Palette.DARK
+    private var colorsApplied = false
     private var fill = palette.accent
     private var targetFill = fill
     private val shape = InputTrace.componentSpan("tile.background") { GradientDrawable() }
@@ -54,11 +74,16 @@ internal class TileView(
     private var picture: RenderComponent? = null
     private var pictureSource = Binding.compile("")
     private var showingPicture = false
-    private val scrim = View(context).apply {
+    private var scrim: View? = null
+    private fun ensureScrim(): View = scrim ?: View(context).apply {
         background = InputTrace.componentSpan("tile.background") {
             GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0, 0xC0000000.toInt()))
         }
         visibility = GONE
+    }.also {
+        scrim = it
+        val idx = if (picture != null) 1 else 0
+        addView(it, idx)
     }
     private val icon = InputTrace.componentSpan("tile.icon") { IconView(context, tileGlyph = true) }
 
@@ -114,8 +139,9 @@ internal class TileView(
         background = shape
         clipToOutline = true
         clipChildren = true
-        listOf(icon, value, detail).forEach { face.addView(it) }
-        addView(scrim)
+        face.addView(icon)
+        face.addView(value)
+        face.addView(detail)
         addView(face)
         addView(label)
         addView(badge)
@@ -245,15 +271,28 @@ internal class TileView(
         opens: String?,
         size: String,
     ) {
-        val next = "$pageOwner:$owner:$declaration:$reference:$size"
-        if (signature == next) return
+        if (initialized) {
+            if (pageOwner == this.pageOwner && owner == this.owner && declaration === this.definition &&
+                reference === this.lastReference && size == this.size && opens == this.opens) return
+            val prev = signature ?: "${this.pageOwner}:${this.owner}:${this.definition}:${this.lastReference}:${this.size}".also { signature = it }
+            val next = "$pageOwner:$owner:$declaration:$reference:$size"
+            if (prev == next && opens == this.opens) {
+                this.definition = declaration
+                this.lastReference = reference
+                return
+            }
+            signature = next
+        } else {
+            initialized = true
+            signature = null
+        }
         stopFlip()
         this.owner = owner
         this.pageOwner = pageOwner
         this.opens = opens
         this.size = size
-        signature = next
-        definition = declaration
+        this.definition = declaration
+        this.lastReference = reference
         val tile = declaration.optString("template") == "tile"
         if (!tile && declaration.has("template"))
             Log.w("ThinkOS", "glance in tiles: $owner; displaying empty tile")
@@ -261,9 +300,12 @@ internal class TileView(
         faces =
             List(array?.length() ?: 0) { i ->
                 val f = array!!.getJSONObject(i)
-                listOf("icon", "value", "label", "detail").associateWith {
-                    Binding.compile(f.optString(it))
-                }
+                FaceTemplates(
+                    icon = Binding.compile(f.optString("icon")),
+                    value = Binding.compile(f.optString("value")),
+                    label = Binding.compile(f.optString("label")),
+                    detail = Binding.compile(f.optString("detail")),
+                )
             }
         cardColor =
             declaration.optString("color").takeIf { tile && it.isNotEmpty() }?.let(Binding::compile)
@@ -290,7 +332,7 @@ internal class TileView(
             it.active(active)
         }
         // Content shows only where there is room for it. A face's own content wins over the tile's.
-        if (tile && size in setOf("wide", "large")) {
+        if (tile && (size == "wide" || size == "large")) {
             val groups = linkedMapOf<String, ComponentGroup>()
             faceContents =
                 List(array?.length() ?: 0) { i ->
@@ -348,20 +390,26 @@ internal class TileView(
                 if (next != showingPicture) {
                     showingPicture = next
                     photo.view.visibility = if (next) VISIBLE else GONE
-                    scrim.visibility = photo.view.visibility
+                    if (next) ensureScrim().visibility = VISIBLE else scrim?.visibility = GONE
                     styleTexts()
                     face.requestLayout()
                     applyFill(fill)
                 }
             }
-            if (force || faces.any { f -> f.values.any { it.affected(paths) } }) {
+            if (force || faces.any { it.affected(paths) }) {
+                val curVariant = variant()
                 rendered = faces.map { f ->
-                    f.mapValues { it.value.render(snapshot, variant(), strings) }
+                    RenderedFace(
+                        icon = f.icon.render(snapshot, curVariant, strings),
+                        value = f.value.render(snapshot, curVariant, strings),
+                        label = f.label.render(snapshot, curVariant, strings),
+                        detail = f.detail.render(snapshot, curVariant, strings),
+                    )
                 }
                 eligibleFaces =
                     rendered.indices.filter { i ->
-                        rendered[i]["value"].orEmpty().isNotBlank() ||
-                            rendered[i]["detail"].orEmpty().isNotBlank() ||
+                        rendered[i].value.isNotBlank() ||
+                            rendered[i].detail.isNotBlank() ||
                             faceContents.getOrNull(i) != null
                     }
                 if (faceIndex !in eligibleFaces) faceIndex = eligibleFaces.firstOrNull() ?: 0
@@ -375,22 +423,26 @@ internal class TileView(
     }
 
     private fun showFace() {
-        val f = rendered.getOrNull(faceIndex).orEmpty()
+        val f = rendered.getOrNull(faceIndex)
+        val iconVal = f?.icon.orEmpty()
+        val valueVal = f?.value.orEmpty()
+        val labelVal = f?.label.orEmpty()
+        val detailVal = f?.detail.orEmpty()
         val labelOnly =
             size == "small" &&
                 rendered.isNotEmpty() &&
                 eligibleFaces.isEmpty() &&
-                f["icon"].isNullOrBlank()
+                iconVal.isBlank()
         val hadValue = value.text.isNotEmpty()
         val hadIcon = icon.name.isNotBlank()
-        InputTrace.componentSpan("tile.icon") { icon.name = if (labelOnly) "" else f["icon"].orEmpty() }
+        InputTrace.componentSpan("tile.icon") { icon.name = if (labelOnly) "" else iconVal }
         if (hadIcon != icon.name.isNotBlank()) requestLayout()
         fun text(view: TextView, next: String) {
             if (view.text.toString() != next) view.text = next
         }
-        text(value, if (labelOnly) f["label"].orEmpty() else f["value"].orEmpty())
-        text(label, f["label"].orEmpty())
-        text(detail, f["detail"].orEmpty())
+        text(value, if (labelOnly) labelVal else valueVal)
+        text(label, labelVal)
+        text(detail, detailVal)
         if (hadValue != value.text.isNotEmpty()) requestLayout()
         val nextContent = faceContents.getOrNull(faceIndex)
         if (nextContent !== content) {
@@ -454,12 +506,18 @@ internal class TileView(
         val fg = TileColor.nightForeground(safe, night)
         val derived = Palette(safe, safe, fg, fg, fg, fg, fg, fg, fg)
         // A photo sits under its own scrim, whatever the fallback colour would have chosen.
-        listOf(value, label, detail, badge).forEach { it.setTextColor(if (showingPicture) Color.WHITE else fg) }
+        val textColor = if (showingPicture) Color.WHITE else fg
+        value.setTextColor(textColor)
+        label.setTextColor(textColor)
+        detail.setTextColor(textColor)
+        badge.setTextColor(textColor)
         icon.palette = derived
         contentGroups.forEach { it.colors(derived) }
     }
 
     fun colors(palette: Palette) {
+        if (colorsApplied && this.palette == palette) return
+        colorsApplied = true
         this.palette = palette
         picture?.colors(palette)
         refreshColor(false)
@@ -498,7 +556,7 @@ internal class TileView(
         content?.tick(now, if (active) attention else Attention.AMBIENT)
         picture?.tick(now, if (active) attention else Attention.AMBIENT)
         if (icon.visibility == VISIBLE) icon.tick(now, if (active) attention else Attention.AMBIENT)
-        if (attention !in setOf(Attention.AWAKE, Attention.ENGAGED)) stopFlip()
+        if (attention != Attention.AWAKE && attention != Attention.ENGAGED) stopFlip()
     }
 
     fun flip() {
@@ -641,7 +699,7 @@ internal class TileView(
         val w = MeasureSpec.getSize(wSpec)
         val h = MeasureSpec.getSize(hSpec)
         picture?.view?.measure(exact(w), exact(h))
-        scrim.measure(exact(w), exact((h * .62f).toInt()))
+        scrim?.measure(exact(w), exact((h * .62f).toInt()))
         face.measure(exact(w), exact(h))
         badge.measure(
             exact(minOf(dp(52), (w - dp(24)).coerceAtLeast(0) / 2)),
@@ -652,7 +710,7 @@ internal class TileView(
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         picture?.view?.layout(0, 0, width, height)
-        scrim.layout(0, height - scrim.measuredHeight, width, height)
+        scrim?.let { it.layout(0, height - it.measuredHeight, width, height) }
         face.layout(0, 0, width, height)
         positions[label]?.let { label.layout(it.left, it.top, it.right, it.bottom) }
         val p = minOf(dp(12), width / 2)
@@ -664,7 +722,7 @@ internal class TileView(
     override fun dispatchDraw(canvas: android.graphics.Canvas) {
         val time = drawingTime
         picture?.view?.takeIf { it.visibility == VISIBLE }?.let { drawChild(canvas, it, time) }
-        if (scrim.visibility == VISIBLE) drawChild(canvas, scrim, time)
+        scrim?.takeIf { it.visibility == VISIBLE }?.let { drawChild(canvas, it, time) }
         canvas.save()
         canvas.clipRect(0, 0, width, if (size == "small") height else (height - rail()).coerceAtLeast(0))
         drawChild(canvas, face, time)

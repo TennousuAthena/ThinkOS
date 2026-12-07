@@ -19,7 +19,7 @@ internal object InstallTransactionProbe {
     private fun catalog(context: android.content.Context, file: File): UpdateCatalog {
         @Suppress("DEPRECATION")
         val archive = requireNotNull(context.packageManager.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNATURES))
-        val fixture = UpdateFixture()
+        val fixture = UpdateFixture(requireNotNull(UpdateDevice.catalogName))
         return fixture.verified(fixture.catalog().apply {
             getJSONObject("release").put("version", archive.versionName).put("code", archive.versionCode)
                 .put("signer", UpdateCatalog.sha256(archive.signatures!!.single().toByteArray()))

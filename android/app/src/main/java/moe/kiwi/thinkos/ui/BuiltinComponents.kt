@@ -256,20 +256,27 @@ private class ListComponent(context: Context, private val definition: JSONObject
     override val handlesTap: Boolean get() = true
     private val dp = resources.displayMetrics.density
     private var palette = Palette.DARK
+    private var appliedPalette: Palette? = null
     private var snapshot = JSONObject()
     private var items = JSONArray()
     private var variant = ""
     private var strings: (String) -> String? = { null }
     private val rowDefinition = definition.getJSONObject("item")
     private fun template(key: String) = Binding.compile(rowDefinition.optString(key))
-    private val imageTemplate = template("image")
+    private val hasImage = rowDefinition.optString("image").isNotEmpty()
+    private val hasIcon = rowDefinition.optString("icon").isNotEmpty()
+    private val hasSubtitle = rowDefinition.optString("subtitle").isNotEmpty()
+    private val hasTrailing = rowDefinition.optString("trailing").isNotEmpty()
+    private val hasProgress = rowDefinition.has("progress")
+    private val imageTemplate = if (hasImage) template("image") else null
+    private val rowImageDef = if (hasImage) JSONObject().put("type", "image").put("fit", "contain").put("src", "{{thumbnail}}") else null
     private var rowsActive = false
     private val titleTemplate = template("title")
-    private val subtitleTemplate = template("subtitle")
-    private val trailingTemplate = template("trailing")
-    private val iconTemplate = template("icon")
-    private val progress = ScalarBinding(rowDefinition.opt("progress"))
-    private val maximum = ScalarBinding(rowDefinition.opt("max"), 1.0)
+    private val subtitleTemplate = if (hasSubtitle) template("subtitle") else null
+    private val trailingTemplate = if (hasTrailing) template("trailing") else null
+    private val iconTemplate = if (hasIcon) template("icon") else null
+    private val progress = if (hasProgress) ScalarBinding(rowDefinition.opt("progress")) else null
+    private val maximum = if (hasProgress) ScalarBinding(rowDefinition.opt("max"), 1.0) else null
     /** The 1-based row marked as the one in use (the track playing); 0 marks none. */
     // Only numeric offsets survive removal of a page. Bound the cache across all plugin owners.
     private companion object {
@@ -324,19 +331,25 @@ private class ListComponent(context: Context, private val definition: JSONObject
         }
         if (scrollKey == null && moved && marked in 1..items.length()) post { if (!isPressed) smoothScrollToPositionFromTop(marked - 1, height / 3, 250) }
     }
-    override fun colors(value: Palette) { palette = value; rows.notifyDataSetChanged() }
+    override fun colors(value: Palette) {
+        if (appliedPalette == value) return
+        appliedPalette = value
+        palette = value
+        if (items.length() > 0) rows.notifyDataSetChanged()
+    }
     private inner class Row : LinearLayout(context) {
         private var image: RenderComponent? = null
         private var imageSource = ""
-        private val thumbnail = android.widget.FrameLayout(context)
+        private val thumbnail: android.widget.FrameLayout? = if (hasIcon || hasImage) android.widget.FrameLayout(context) else null
+        private val icon: IconView? = if (hasIcon) IconView(context) else null
         fun showImage(visible: Boolean) { image?.active(visible && isAttachedToWindow) }
         override fun onAttachedToWindow() { super.onAttachedToWindow(); showImage(rowsActive) }
         override fun onDetachedFromWindow() { showImage(false); super.onDetachedFromWindow() }
-        private val icon = IconView(context)
         private val title = TextView(context).apply { textSize = TextScale.BODY; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false }
-        private val subtitle = TextView(context).apply { textSize = TextScale.CAPTION; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false }
-        private val trailing = TextView(context).apply { textSize = TextScale.CAPTION; maxLines = 1; includeFontPadding = false; gravity = Gravity.END }
-        private val mini = object : View(context) {
+        private val subtitle: TextView? = if (hasSubtitle) TextView(context).apply { textSize = TextScale.CAPTION; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false } else null
+        private val trailing: TextView? = if (hasTrailing) TextView(context).apply { textSize = TextScale.CAPTION; maxLines = 1; includeFontPadding = false; gravity = Gravity.END } else null
+        private val mini: MiniBar? = if (hasProgress) MiniBar() else null
+        private inner class MiniBar : View(context) {
             var fraction: Double? = null
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeWidth = Stroke.TRACK * dp }
             override fun onDraw(canvas: Canvas) {
@@ -348,46 +361,72 @@ private class ListComponent(context: Context, private val definition: JSONObject
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             minimumHeight = ((if (compact) 64 else 80) * dp).toInt()
             setPadding((8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
-            thumbnail.addView(icon)
-            addView(thumbnail, LayoutParams((48 * dp).toInt(), (48 * dp).toInt()).apply { marginEnd = (12 * dp).toInt() })
-            addView(LinearLayout(context).apply {
-                orientation = VERTICAL; addView(title); addView(subtitle); addView(mini, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (10 * dp).toInt()))
-            }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(trailing, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = (12 * dp).toInt() })
+            thumbnail?.let { box ->
+                icon?.let { box.addView(it) }
+                addView(box, LayoutParams((48 * dp).toInt(), (48 * dp).toInt()).apply { marginEnd = (12 * dp).toInt() })
+            }
+            if (subtitle != null || mini != null) {
+                addView(LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    addView(title)
+                    subtitle?.let { addView(it) }
+                    mini?.let { addView(it, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (10 * dp).toInt())) }
+                }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            } else {
+                addView(title, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            trailing?.let { addView(it, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = (12 * dp).toInt() }) }
         }
-        private val highlight = GradientDrawable().apply { cornerRadius = (if (compact) 8 else 14) * dp }
-        private val regular = Typeface.create("sans-serif", Typeface.NORMAL)
-        private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        private var highlight: GradientDrawable? = null
         fun bind(item: JSONObject, marked: Boolean) {
-            title.text = titleTemplate.render(snapshot, variant, strings, item)
-            subtitle.text = subtitleTemplate.render(snapshot, variant, strings, item)
-            subtitle.visibility = if (subtitle.text.isEmpty()) GONE else VISIBLE
-            trailing.text = trailingTemplate.render(snapshot, variant, strings, item)
-            trailing.visibility = if (trailing.text.isEmpty()) GONE else VISIBLE
-            icon.name = iconTemplate.render(snapshot, variant, strings, item)
-            val src = imageTemplate.render(snapshot, variant, strings, item)
-            if (src != imageSource) {
+            val nextTitle = titleTemplate.render(snapshot, variant, strings, item)
+            if (title.text.toString() != nextTitle) title.text = nextTitle
+            subtitle?.let { sub ->
+                val nextSub = subtitleTemplate!!.render(snapshot, variant, strings, item)
+                if (sub.text.toString() != nextSub) sub.text = nextSub
+                sub.visibility = if (nextSub.isEmpty()) GONE else VISIBLE
+                sub.setTextColor(palette.secondary)
+            }
+            trailing?.let { tr ->
+                val nextTr = trailingTemplate!!.render(snapshot, variant, strings, item)
+                if (tr.text.toString() != nextTr) tr.text = nextTr
+                tr.visibility = if (nextTr.isEmpty()) GONE else VISIBLE
+                tr.setTextColor(palette.secondary)
+            }
+            val iconName = icon?.let { iv ->
+                val n = iconTemplate!!.render(snapshot, variant, strings, item)
+                iv.name = n
+                iv.palette = palette
+                n
+            }.orEmpty()
+            val src = imageTemplate?.render(snapshot, variant, strings, item).orEmpty()
+            if (hasImage && src != imageSource) {
                 showImage(false)
-                image?.let { thumbnail.removeView(it.view) }
+                image?.let { thumbnail?.removeView(it.view) }
                 imageSource = src
-                image = if (src.isBlank()) null else images?.invoke(JSONObject().put("type", "image").put("fit", "contain").put("src", "{{thumbnail}}"))
+                image = if (src.isBlank()) null else images?.invoke(rowImageDef!!)
                 image?.let { picture ->
-                    thumbnail.addView(picture.view)
+                    thumbnail?.addView(picture.view)
                     picture.bind(JSONObject().put("thumbnail", src), variant, strings)
                     picture.colors(palette)
                     showImage(rowsActive)
                 }
             }
-            thumbnail.visibility = if (src.isEmpty() && icon.name.isEmpty()) GONE else VISIBLE
-            icon.palette = palette
-            mini.fraction = RenderGeometry.progress(progress.number(snapshot, variant, strings, item), maximum.number(snapshot, variant, strings, item))
-            mini.visibility = if (rowDefinition.has("progress")) VISIBLE else GONE
-            mini.invalidate()
+            thumbnail?.visibility = if (src.isEmpty() && iconName.isEmpty()) GONE else VISIBLE
+            mini?.let { bar ->
+                bar.fraction = RenderGeometry.progress(progress!!.number(snapshot, variant, strings, item), maximum!!.number(snapshot, variant, strings, item))
+                bar.invalidate()
+            }
             title.setTextColor(if (marked) palette.accentText else palette.primary)
-            title.typeface = if (marked) medium else regular
-            subtitle.setTextColor(palette.secondary); trailing.setTextColor(palette.secondary)
-            highlight.setColor(palette.surface)
-            background = if (marked) highlight else null
+            val desiredFace = if (marked) PageTypefaces.medium else PageTypefaces.regular
+            if (title.typeface !== desiredFace) title.typeface = desiredFace
+            if (marked) {
+                val bg = highlight ?: GradientDrawable().apply { cornerRadius = (if (compact) 8 else 14) * dp }.also { highlight = it }
+                bg.setColor(palette.surface)
+                if (background !== bg) background = bg
+            } else if (background != null) {
+                background = null
+            }
         }
     }
 }

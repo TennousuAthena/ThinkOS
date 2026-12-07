@@ -72,7 +72,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
             plugins.mediaState(state)
             cast.onMediaState(state)
             sensors.mediaPlaying(system.keepAwakeVideo && state["kind"] == "video" &&
-                state["status"] in setOf("playing", "buffering", "reconnecting"))
+                state["status"] in ACTIVE_MEDIA_STATUSES)
         }
         override fun onEvent(owner: String, name: String, payload: Map<String, Any?>) {
             if (name == "media.error" || name == "media.warning") Log.w("ThinkOS", "[media:${owner.substringBefore(':')}] $name $payload")
@@ -82,12 +82,13 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     val storagePermission = StoragePermission(context, ::requestStoragePermission)
     /** The brightness, volume and Wi-Fi the control sheet changes (ADR-035); `device` events reach the plugin that holds `system.device`. */
     val device = moe.kiwi.thinkos.device.DeviceControl(context, { levels },
-        onChange = { plugins.event(null, "device") }, onNetworkChange = { cast.reconfigure(); returnToSetupWhenOnline() },
+        onChange = { plugins.event(null, "device") }, onNetworkChange = { moe.kiwi.thinkos.net.PluginHttp.onNetworkChanged(); cast.reconfigure(); returnToSetupWhenOnline() },
         mode = { store.current.mode.name.lowercase(java.util.Locale.ROOT) },
         manualMode = { value -> sensors.setMode(moe.kiwi.thinkos.core.Mode.valueOf(value.uppercase(java.util.Locale.ROOT))) })
     val plugins: PluginRuntime = PluginRuntime(context, this, settings, media, storagePermission, device, castStatus = { cast.status() })
     private val imageLoader = moe.kiwi.thinkos.image.ImageLoader(context, plugins::imageOwner)
     private val images = moe.kiwi.thinkos.ui.ImageComponents(imageLoader, plugins::imageAuthority)
+    private val locationProvider = LocationProvider(settings)
     val router = DeckRouter(context, store, { pluginId, event, args ->
         if (event == "page.leave") onPractice(pluginId, null, "")
         if (event == "variant" || event == "page.enter") {
@@ -100,9 +101,9 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
             settings.set(SettingsStore.SYSTEM, SystemSettings.Keys.ONBOARDING_ATTEMPTS, attempts + 1)
         }, onboardingIdleMillis = { system.onboardingIdleMillis }, onboardingDone = { system.onboardingDone })
     /** The sunrise-and-sunset theme asks this once a second; the Sun is recomputed at most every 30 s. */
-    private val daylight = DaylightProbe({ runCatching { LocationProvider(settings).get().place }.getOrNull() })
+    private val daylight = DaylightProbe({ runCatching { locationProvider.get().place }.getOrNull() })
     val modes = moe.kiwi.thinkos.core.ModeRuntime(settings,
-        { runCatching { LocationProvider(settings).get().place }.getOrNull() })
+        { runCatching { locationProvider.get().place }.getOrNull() })
     val sensors: SensorController = SensorController(context, store, system, { value ->
         brightness = value
         notifyObservers<DisplayObserver> { it.onBrightness(value) }
@@ -115,9 +116,21 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
             cast.onModeChanged()
             notifyObservers<DisplayObserver> { it.onDisplayMode(store.current.mode) }
         }
+        if (event == "attention" && args.optString(0).equals("ASLEEP", ignoreCase = true)) {
+            trimMemory(aggressive = false)
+        }
         plugins.event(null, event, args)
     }, { router.settingsOpen || router.onboardingHoldsAttention || panelOpen }, daylight::isDay, modeRuntime = modes,
         onboardingOpen = { router.onboardingOpen })
+
+    /** Reclaim off-screen bitmap caches on sleep or Android memory pressure. */
+    fun trimMemory(aggressive: Boolean) {
+        mainHandler.post {
+            images.trimMemory()
+            moe.kiwi.thinkos.ui.clearIdleAeroWallpaper()
+            if (aggressive) imageLoader.trimMemory()
+        }
+    }
     /**
      * Setup sent the user to Android's Wi-Fi page. Once a network is up, take the screen back so setup can go on: nothing on
      * Android's page says what to do next. Runs on the main thread (DeviceControl announces there).
@@ -316,7 +329,10 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
             runCatching {
                 java.text.NumberFormat.getInstance(locale).format(1234.5)
                 java.text.Collator.getInstance(locale)
-                moe.kiwi.thinkos.tz.ZoneNames.city("Asia/Hong_Kong", locale)
+                for (zone in listOf("Asia/Hong_Kong", "Asia/Tokyo", "Europe/London", "America/New_York", "Australia/Adelaide")) {
+                    moe.kiwi.thinkos.tz.ZoneNames.city(zone, locale)
+                    moe.kiwi.thinkos.tz.Zones.clock(zone)
+                }
                 moe.kiwi.thinkos.tz.ZoneNames.country("HK", locale)
                 java.text.SimpleDateFormat("EEEE d MMMM y", locale).format(java.util.Date())
             }
@@ -493,5 +509,9 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     override fun onError(pluginId: String, message: String) {
         Log.e("ThinkOS", "[plugin:$pluginId] $message")
         notifyObservers<DiagnosticObserver> { it.onError(pluginId, message) }
+    }
+
+    companion object {
+        private val ACTIVE_MEDIA_STATUSES = setOf("playing", "buffering", "reconnecting")
     }
 }

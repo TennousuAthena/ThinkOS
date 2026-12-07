@@ -11,6 +11,7 @@ import io
 import json
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -46,9 +47,31 @@ class ReadOnlyAdb:
 
 
 class Ota5PreflightTest(unittest.TestCase):
+    _baseline_apk = None
+    _baseline_actual = None
+    _lan_dir = None
+    _lan_result = None
+
     @classmethod
     def setUpClass(cls):
         signed_fixture.OtaLanTest.setUpClass()
+        if cls._baseline_apk is None or not cls._baseline_apk.is_file():
+            cls._baseline_apk = signed_fixture.OtaLanTest.make_apk(
+                signed_fixture.OtaLanTest.material_root / 'preflight-baseline', version='0.1.0', code=1000)
+            cls._baseline_actual = driver.release.inspect_apk(
+                cls._baseline_apk, signed_fixture.OtaLanTest.signer, '0.1.0', tools=signed_fixture.OtaLanTest.tools)
+        if cls._lan_dir is None or not cls._lan_dir.is_dir():
+            seed = signed_fixture.OtaLanTest('test_plan_uses_actual_signed_apk_without_opening_key_or_creating_output')
+            seed.setUp()
+            try:
+                seed.catalog['release']['modules'] = []
+                seed.seal()
+                lan_dest = signed_fixture.OtaLanTest.material_root / 'preflight-lan'
+                cls._lan_result = seed.execute(seed.args(output=lan_dest))
+                cls._lan_dir = lan_dest
+            finally:
+                seed.doCleanups()
+                seed.tearDown()
 
     @classmethod
     def tearDownClass(cls):
@@ -60,13 +83,14 @@ class Ota5PreflightTest(unittest.TestCase):
         self.addCleanup(self.material.doCleanups)
         self.addCleanup(self.material.tearDown)
         m = self.material
-        m.catalog['release']['modules'] = []
-        m.seal()
-        self.prepared_result = m.execute()
+        shutil.copytree(self._lan_dir, m.work / 'lan')
+        self.prepared_result = copy.deepcopy(self._lan_result)
         self.result_path = m.work / 'executed-lan-result.json'
         self.result_path.write_text(json.dumps(self.prepared_result))
-        self.baseline = m.make_apk(m.work / 'baseline', version='0.1.0', code=1000)
-        actual = driver.release.inspect_apk(self.baseline, m.signer, '0.1.0', tools=m.tools)
+        baseline_dir = m.work / 'baseline'; baseline_dir.mkdir()
+        self.baseline = baseline_dir / 'signed.apk'
+        shutil.copyfile(self._baseline_apk, self.baseline)
+        actual = copy.deepcopy(self._baseline_actual)
         apk = {**actual, 'package': driver.APP, 'debuggable': False, 'target_sdk': 27}
         assets = {name: {'present': True, 'sha256': driver.ota_lan.digest(m.public / name), 'bytes': (m.public / name).stat().st_size}
                   for name in ('keys.json', 'system-keys.json')}

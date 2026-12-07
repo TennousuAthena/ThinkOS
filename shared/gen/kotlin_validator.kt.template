@@ -35,9 +35,13 @@ object PluginSchema {
             renderApis.getJSONObject("formFields").getInt("nav.items.icon") <= api) { "form navigation icon requires a newer plugin API" }
     }
 
+    private val COLLECTION_KEYS = arrayOf("pages", "widgets", "commands", "apps")
+    private val EXPORT_NAME = Regex("[a-z][a-z0-9-]{0,63}")
+    private val USE_ALIAS = Regex("[a-z][a-z0-9_]{0,63}")
+
     fun validateManifest(value: JSONObject) {
         validate(value, documents.getValue("manifest.json"), "manifest.json", "manifest", 0)
-        for (name in listOf("pages", "widgets", "commands", "apps")) {
+        for (name in COLLECTION_KEYS) {
             val entries = value.optJSONArray(name) ?: continue
             val ids = HashSet<String>()
             for (i in 0 until entries.length()) require(ids.add(entries.getJSONObject(i).getString("id"))) { "$name: duplicate id" }
@@ -120,7 +124,7 @@ object PluginSchema {
         }
         val id = value.getString("id")
         value.optJSONObject("exports")?.let { exports ->
-            for (name in exports.keys()) require(name.matches(Regex("[a-z][a-z0-9-]{0,63}"))) { "manifest.exports: invalid name" }
+            for (name in exports.keys()) require(name.matches(EXPORT_NAME)) { "manifest.exports: invalid name" }
             // A path inside another export would let its readers bypass the inner one's `requires`.
             val paths = exports.keys().asSequence().map { exports.getJSONObject(it).getString("path") }.toList()
             for (i in paths.indices) for (other in paths.drop(i + 1)) {
@@ -129,7 +133,7 @@ object PluginSchema {
         }
         value.optJSONObject("uses")?.let { uses ->
             for (alias in uses.keys()) {
-                require(alias.matches(Regex("[a-z][a-z0-9_]{0,63}"))) { "manifest.uses: invalid alias" }
+                require(alias.matches(USE_ALIAS)) { "manifest.uses: invalid alias" }
                 require(uses.getJSONObject(alias).getString("export").substringBefore('.') != id) { "a plugin cannot use its own export" }
             }
         }
@@ -193,16 +197,29 @@ object PluginSchema {
     }
 
     private val patterns = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private val resolvedRefs = java.util.concurrent.ConcurrentHashMap<String, Pair<JSONObject, String>>()
+
+    private fun resolveRef(ref: String, document: String): Pair<JSONObject, String> {
+        val key = if (ref.startsWith("#")) "$document$ref" else ref
+        return resolvedRefs.getOrPut(key) {
+            val parts = ref.split('#', limit = 2)
+            val doc = parts[0].ifEmpty { document }
+            var target: Any = documents.getValue(doc)
+            if (parts.size > 1) {
+                for (part in parts[1].split('/').drop(1)) {
+                    target = (target as JSONObject).get(part.replace("~1", "/").replace("~0", "~"))
+                }
+            }
+            (target as JSONObject) to doc
+        }
+    }
 
     /** Eliminate impossible branches before validation; preserves oneOf uniqueness without exception-driven dispatch. */
     private fun possible(value: Any?, schema: JSONObject, document: String, depth: Int = 0): Boolean {
         if (depth > 32) return true // The validator reports excessive nesting.
         if (schema.has("\$ref")) {
-            val parts = schema.getString("\$ref").split('#', limit = 2)
-            val doc = parts[0].ifEmpty { document }
-            var target: Any = documents.getValue(doc)
-            if (parts.size > 1) for (part in parts[1].split('/').drop(1)) target = (target as JSONObject).get(part.replace("~1", "/").replace("~0", "~"))
-            return possible(value, target as JSONObject, doc, depth + 1)
+            val (target, doc) = resolveRef(schema.getString("\$ref"), document)
+            return possible(value, target, doc, depth + 1)
         }
         if (schema.has("const") && !equivalent(value, schema.get("const"))) return false
         if (value is JSONObject) {
@@ -217,27 +234,26 @@ object PluginSchema {
         return true
     }
 
+    private fun validateAlternatives(value: Any?, alternatives: JSONArray, document: String, path: String, depth: Int, exactOne: Boolean) {
+        var matches = 0
+        for (i in 0 until alternatives.length()) {
+            val candidate = alternatives.getJSONObject(i)
+            if (!possible(value, candidate, document)) continue
+            try { validate(value, candidate, document, path, depth + 1); matches++ }
+            catch (_: IllegalArgumentException) { }
+        }
+        require(if (exactOne) matches == 1 else matches >= 1) { "$path: unsupported declaration shape" }
+    }
+
     private fun validate(value: Any?, schema: JSONObject, document: String, path: String, depth: Int) {
         require(depth <= 32) { "$path: maximum nesting exceeded" }
         if (schema.has("\$ref")) {
-            val parts = schema.getString("\$ref").split('#', limit = 2)
-            val doc = parts[0].ifEmpty { document }
-            var target: Any = documents.getValue(doc)
-            if (parts.size > 1) for (part in parts[1].split('/').drop(1)) {
-                target = (target as JSONObject).get(part.replace("~1", "/").replace("~0", "~"))
-            }
-            validate(value, target as JSONObject, doc, path, depth + 1)
+            val (target, doc) = resolveRef(schema.getString("\$ref"), document)
+            validate(value, target, doc, path, depth + 1)
             return
         }
-        for (keyword in listOf("oneOf", "anyOf")) schema.optJSONArray(keyword)?.let { alternatives ->
-            var matches = 0
-            for (i in 0 until alternatives.length()) {
-                if (!possible(value, alternatives.getJSONObject(i), document)) continue
-                try { validate(value, alternatives.getJSONObject(i), document, path, depth + 1); matches++ }
-                catch (_: IllegalArgumentException) { }
-            }
-            require(if (keyword == "oneOf") matches == 1 else matches >= 1) { "$path: unsupported declaration shape" }
-        }
+        schema.optJSONArray("oneOf")?.let { validateAlternatives(value, it, document, path, depth, exactOne = true) }
+        schema.optJSONArray("anyOf")?.let { validateAlternatives(value, it, document, path, depth, exactOne = false) }
         if (schema.has("type")) {
             val type = schema.get("type")
             val valid = if (type is JSONArray) (0 until type.length()).any { matchesType(value, type.getString(it)) }

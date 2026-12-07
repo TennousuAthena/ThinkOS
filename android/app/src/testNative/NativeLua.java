@@ -22,6 +22,7 @@ public class NativeLua {
     private native Step resume(long h,int id,Object[] args);
     private native void bind(long h);
     private native void cancel(long h,int id);
+    private native void compact(long h);
     private native long memory(long h);
     private native void destroy(long h);
     private long handle;
@@ -181,7 +182,11 @@ public class NativeLua {
         Step large=lua.event("command",data.toString());
         ok(large.status==0,"large JSON C decoder ("+data.length()+" chars, CPU "+large.cpuMicros+"us)");
         for(int i=0;i<1000;i++)if(lua.event("command","[]").status!=2)throw new AssertionError("wrong malformed data handler");
-        ok(lua.memory(lua.handle)<4*1024*1024,"generational GC bounds repeated event allocations");
+        long beforeCompact=lua.memory(lua.handle);
+        lua.compact(lua.handle);
+        long afterCompact=lua.memory(lua.handle);
+        ok(afterCompact<=beforeCompact && afterCompact<4*1024*1024 && lua.event("command","[]").status==2,
+            "compact reclaims Lua heap and preserves pooled dispatch ("+beforeCompact+" -> "+afterCompact+" bytes)");
         lua.destroy(lua.handle);
         NativeLua gallery=new NativeLua();gallery.config=Map.of("local_dir","","scan_seconds",300L);
         gallery.handle=gallery.create();gallery.run(bootstrap);gallery.bind(gallery.handle);

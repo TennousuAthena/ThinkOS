@@ -3,7 +3,6 @@ package moe.kiwi.thinkos.update
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.os.Build
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -85,14 +84,7 @@ internal class UpdatePackageVerifier private constructor(
         fun forContext(context: Context): UpdatePackageVerifier {
             val pm = context.packageManager
             val name = context.packageName
-            return UpdatePackageVerifier(name, {
-                @Suppress("DEPRECATION")
-                val info = pm.getPackageInfo(name, PackageManager.GET_SIGNATURES)
-                val signers = signers(info)
-                require(signers.size == 1) { "Installed application must have exactly one signer" }
-                @Suppress("DEPRECATION")
-                UpdateCatalog.Device(Build.DEVICE, Build.VERSION.SDK_INT, info.versionCode, signers.single())
-            }, { file ->
+            return UpdatePackageVerifier(name, { UpdateDevice.installed(context) }, { file ->
                 @Suppress("DEPRECATION")
                 pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNATURES)?.let { info ->
                     val app = info.applicationInfo ?: return@let null

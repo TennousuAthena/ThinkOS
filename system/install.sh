@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 SERIAL="${1:-${ANDROID_SERIAL:-HUA0BWUT}}"
 export ADB_MDNS=0
 ./build.sh >/dev/null
-ZIP=$(ls -t build/thinkos-cast-*.zip | head -1)
+ZIP="build/thinkos-cast-$(sed -n 's/^version=//p' thinkos-cast/module.prop).zip"
 adb -s "$SERIAL" push "$ZIP" /sdcard/Download/ >/dev/null
 adb -s "$SERIAL" shell "su -c 'magisk --install-module /sdcard/Download/$(basename "$ZIP")'"
 echo

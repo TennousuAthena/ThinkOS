@@ -13,6 +13,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import time
 import unittest
@@ -27,15 +28,26 @@ from ota5_origin import _materials
 
 
 class OwnerDebugCrashTest(unittest.TestCase):
+    _debug_apk = None
+    _debug_actual = None
+
     @classmethod
-    def setUpClass(cls):fixtures.OtaLanTest.setUpClass()
+    def setUpClass(cls):
+        fixtures.OtaLanTest.setUpClass()
+        if cls._debug_apk is None or not cls._debug_apk.is_file():
+            cls._debug_apk = fixtures.OtaLanTest.make_apk(
+                fixtures.OtaLanTest.material_root / 'debug-crash-apk', debuggable=True, version='0.3.0', code=3000)
+            cls._debug_actual = release.inspect_apk(
+                cls._debug_apk, fixtures.OtaLanTest.signer, '0.3.0', debuggable=True, tools=fixtures.OtaLanTest.tools)
     @classmethod
     def tearDownClass(cls):fixtures.OtaLanTest.tearDownClass()
     def setUp(self):
         self.m=fixtures.OtaLanTest('runTest');self.m.setUp()
         self.m.catalog['release']['modules']=[];self.m.seal()
-        self.apk=self.m.make_apk(self.m.work/'debug',debuggable=True,version='0.3.0',code=3000)
-        actual=release.inspect_apk(self.apk,self.m.signer,'0.3.0',debuggable=True,tools=self.m.tools)
+        debug_dir=self.m.work/'debug';debug_dir.mkdir()
+        self.apk=debug_dir/'signed.apk'
+        shutil.copyfile(self._debug_apk,self.apk)
+        actual=copy.deepcopy(self._debug_actual)
         apk={**actual,'package':crash.APP,'debuggable':True,'target_sdk':27}
         assets={name:{'present':True,'sha256':common.digest(self.m.public/name),'bytes':(self.m.public/name).stat().st_size}
                 for name in ('keys.json','system-keys.json')};assets['debug-keys.json']={'present':False}

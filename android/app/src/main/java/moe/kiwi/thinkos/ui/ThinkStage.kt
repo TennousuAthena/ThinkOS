@@ -129,7 +129,7 @@ class ThinkStage(
         // Every recognised action is suppressed while practising, including an incorrect one.
         return true
     }
-    private val boot = TextView(context).apply { text = "ThinkOS"; textSize = TextScale.TITLE; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
+    private val boot = TextView(context).apply { text = "ThinkOS"; textSize = TextScale.TITLE; gravity = Gravity.CENTER; typeface = PageTypefaces.light }
     private val states = mutableMapOf<String, JSONObject>()
     private var pages = emptyList<PluginPage>()
     private var widgets = emptyList<PluginWidget>()
@@ -139,7 +139,11 @@ class ThinkStage(
     private data class WarmTarget(val page: PluginPage, val variant: String) {
         val key get() = PageCacheKey(page.key, variant)
     }
-    private val cache = PageCachePolicy<PageView>(pageHost::removeView)
+    private val cache = PageCachePolicy<PageView>(DECK_WARM_LIMIT, pageHost::removeView)
+    private var priming: Pair<WarmSlot, PageView>? = null
+    private val finishPrime = Runnable { finishPriming() }
+    private val commitPrime = Runnable { post(finishPrime) }
+    private var lastSwipeDirection = 1
     private var warmEligible = emptySet<String>()
     private var launchTarget: WarmTarget? = null
     private var settledSince = 0L
@@ -165,38 +169,59 @@ class ThinkStage(
         .put("layoutDirection", layoutDirection).put("fontScale", resources.configuration.fontScale)
         .put("panelOpen", panel.showing)
         .put("variant", deck.variant).put("attention", store.current.attention.name)
-        .put("settled", !touching && springs.none { it.isRunning } && !appTransition.running && !panel.animating)
+        .put("settled", !touching && priming == null && springs.none { it.isRunning } && !appTransition.running && !panel.animating)
         .put("warmSettledAt", settledSince)
         .put("nextPage", router.previewPage(1)?.key ?: JSONObject.NULL)
         .put("nextVariant", router.previewVariant(1) ?: JSONObject.NULL)
         .put("practice", practiceName ?: JSONObject.NULL).put("practiceText", practiceText).put("practiceDone", practiceDone)
         .put("practiceVisible", practiceHint.visibility == VISIBLE)
+    private val warmFollowUp = Runnable { queuePreview() }
+    private val predictLaunchTask = Runnable {
+        if (touching && axis == 0 && !longPressFired) predictLaunch(downX, downY)
+    }
     private val previewIdle = MessageQueue.IdleHandler {
         previewQueued = false
         val prediction = launchTarget
         if (touching && prediction != null && canWarm()) {
-            if (prediction.key !in cache) buildWarm(WarmSlot.LAUNCH, prediction)
-        } else if (isWarmSettled() && SystemClock.uptimeMillis() - settledSince >= WARM_SETTLE_MILLIS) {
+            if (prediction.key !in cache && priming?.second?.let { PageCacheKey(it.page.key, it.variant) } != prediction.key) {
+                buildWarm(WarmSlot.LAUNCH, prediction, primeDisplayList = false)
+            }
+        } else if (priming == null && isWarmSettled() && SystemClock.uptimeMillis() - settledSince >= WARM_SETTLE_MILLIS) {
             val targets = warmTargets()
             cache.assign(targets.mapValues { it.value.key })
             val next = targets.entries.firstOrNull { it.value.key !in cache }
-            previewChecked = next == null || cache.size >= PageCachePolicy.MAX_WARM
-            if (!previewChecked && next != null) buildWarm(next.key, next.value)
+            if (next != null && cache.size < DECK_WARM_LIMIT) {
+                buildWarm(next.key, next.value, primeDisplayList = true)
+                previewChecked = false
+                val immediate = next.key == WarmSlot.LEFT || next.key == WarmSlot.RIGHT || next.key == WarmSlot.BACK
+                handler.removeCallbacks(warmFollowUp)
+                handler.postDelayed(warmFollowUp, if (immediate) 48L else 96L)
+            } else {
+                if (!panel.isPrepared && events.panelEnabled && router.panelPage != null) {
+                    panel.prewarm(router.panelPage, widgets, width, height)
+                }
+                previewChecked = true
+            }
         }
         false
     }
     private var deck = DeckState()
     private var lastAttention = store.current.attention
     private var palette = Palette.forTheme(store.current.theme)
+    private var appliedPalette: Palette? = null
+    private var offscreenColorsDirty = false
     private var fromPalette = palette
     private var targetPalette = palette
     private var theme = store.current.theme
     private var themeStart = 0L
     private var themeAnimating = false
     private var night = if (theme == Theme.NIGHT) 1f else 0f
+    private var appliedNight = Float.NaN
+    private var offscreenNightDirty = false
     private var nightFrom = night
     private var nightTo = night
     private val nightPaint = Paint()
+    private val nightMatrix = FloatArray(20).also { it[18] = 1f }
     private val governor = FrameGovernor()
     private val clock = MotionClock(governor, ::tick)
     private var scope: CoroutineScope? = null
@@ -205,6 +230,8 @@ class ThinkStage(
     private var downY = 0f
     private var axis = 0 // 1 horizontal, 2 vertical
     private var dragDirection = 0
+    private var neighborResolved = false
+    private var neighborVertical = false
     private var offset = 0f
     private var stackDrag = false
     private var commitDrag = false
@@ -249,7 +276,12 @@ class ThinkStage(
     }
     private fun disarmLongPress() {
         current?.releasePress()
-        if (longPressArmed) pageHost.animate().cancel().also { pageHost.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }
+        if (longPressArmed) {
+            pageHost.animate().cancel()
+            if (pageHost.scaleX != 1f || pageHost.scaleY != 1f) {
+                pageHost.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+            }
+        }
         longPressArmed = false
         handler.removeCallbacks(pressFeedback)
         handler.removeCallbacks(longPress)
@@ -258,6 +290,7 @@ class ThinkStage(
     init {
         clipChildren = false
         clipToPadding = false
+        isSoundEffectsEnabled = false
         addView(ambient, LayoutParams(-1, -1))
         addView(pageHost, LayoutParams(-1, -1))
         addView(overlay, LayoutParams(-1, -1))
@@ -300,8 +333,10 @@ class ThinkStage(
                 }
                 if (!practiceActive()) { cancelPracticeFeedback(); practiceName = null; practiceHint.visibility = GONE }
                 val message = if (value.safeMode) context.getString(moe.kiwi.thinkos.R.string.safe_mode_banner) else value.overlay.message
-                overlayText.text = message.orEmpty()
-                overlayText.visibility = if (message == null) GONE else VISIBLE
+                val nextOverlay = message.orEmpty()
+                if (overlayText.text.toString() != nextOverlay) overlayText.text = nextOverlay
+                val overlayVis = if (message == null) GONE else VISIBLE
+                if (overlayText.visibility != overlayVis) overlayText.visibility = overlayVis
                 if (lastAttention != value.attention) {
                     if (value.attention == Attention.ASLEEP) clearPrepared()
                     val resting = value.attention == Attention.ASLEEP || value.attention == Attention.AMBIENT
@@ -331,6 +366,10 @@ class ThinkStage(
         scope = null
         clock.stop()
         touching = false
+        disarmLongPress()
+        longPressFired = false
+        nativeTouch = false
+        nativeHorizontal = false
         clearPrepared()
         current?.active(false)
         ambient.pause()
@@ -369,6 +408,7 @@ class ThinkStage(
     }
     /** Language, 12/24-hour setting or time zone changed in Android's settings. */
     fun localeChanged() {
+        finishPriming()
         layoutDirection = android.text.TextUtils.getLayoutDirectionFromLocale(java.util.Locale.getDefault())
         current?.localeChanged()
         neighbor?.localeChanged()
@@ -382,6 +422,7 @@ class ThinkStage(
             panel.bind(pluginId, changed)
             current?.bind(pluginId, changed)
             neighbor?.bind(pluginId, changed)
+            priming?.second?.bind(pluginId, changed)
             cache.views.forEach { it.bind(pluginId, changed) }
         }
     }
@@ -393,11 +434,13 @@ class ThinkStage(
             if (targets.values.none { it.key == target.key }) targets[slot] = target
         }
         router.previewBack()?.let { (page, variant) -> add(WarmSlot.BACK, page, variant) }
-        add(WarmSlot.LEFT, router.previewPage(-1))
-        add(WarmSlot.RIGHT, router.previewPage(1))
-        if (targets.size < PageCachePolicy.MAX_WARM) {
-            val free = listOf(WarmSlot.LEFT, WarmSlot.RIGHT, WarmSlot.LAUNCH).first { it !in targets }
-            add(free, router.homePage)
+        val deltas = if (lastSwipeDirection < 0) RIGHT_MOMENTUM_DELTAS else LEFT_MOMENTUM_DELTAS
+        val slots = if (lastSwipeDirection < 0) RIGHT_MOMENTUM_SLOTS else LEFT_MOMENTUM_SLOTS
+        val deckPages = router.previewDeckPages(deltas)
+        for (i in deckPages.indices) add(slots[i], deckPages[i])
+        if (targets.size < DECK_WARM_LIMIT) {
+            val free = DECK_FALLBACK_SLOTS.firstOrNull { it !in targets }
+            if (free != null) add(free, router.homePage)
         }
         return targets
     }
@@ -424,11 +467,16 @@ class ThinkStage(
         abs(current?.translationX ?: 0f) < .5f && abs(current?.translationY ?: 0f) < .5f
 
     private fun queuePreview() {
-        if (!isWarmSettled()) { settledSince = 0L; return }
+        if (!isWarmSettled()) { settledSince = 0L; handler.removeCallbacks(warmFollowUp); return }
         if (previewQueued || previewChecked) return
         val now = SystemClock.uptimeMillis()
         if (settledSince == 0L) settledSince = now
-        if (now - settledSince >= WARM_SETTLE_MILLIS) queueWarmIdle()
+        val remaining = WARM_SETTLE_MILLIS - (now - settledSince)
+        if (remaining <= 0L) queueWarmIdle()
+        else {
+            handler.removeCallbacks(warmFollowUp)
+            handler.postDelayed(warmFollowUp, remaining)
+        }
     }
     private fun queueWarmIdle() {
         if (previewQueued) return
@@ -436,17 +484,27 @@ class ThinkStage(
         Looper.getMainLooper().queue.addIdleHandler(previewIdle)
     }
     private fun cancelWarmIdle() {
+        handler.removeCallbacks(warmFollowUp)
         Looper.getMainLooper().queue.removeIdleHandler(previewIdle)
         previewQueued = false
+        finishPriming()
     }
     private fun clearPrepared() {
+        handler.removeCallbacks(predictLaunchTask)
         cancelWarmIdle()
+        priming?.let { (_, view) ->
+            removeCallbacks(commitPrime)
+            removeCallbacks(finishPrime)
+            pageHost.removeView(view)
+            priming = null
+        }
         launchTarget = null
         settledSince = 0L
         previewChecked = false
         cache.clear()
     }
     private fun cancelWarmLaunch() {
+        handler.removeCallbacks(predictLaunchTask)
         val prediction = launchTarget ?: return
         cancelWarmIdle()
         launchTarget = null
@@ -462,12 +520,39 @@ class ThinkStage(
         launchTarget = prediction
         queueWarmIdle()
     }
-    private fun buildWarm(slot: WarmSlot, target: WarmTarget) {
+    private fun finishPriming() {
+        val active = priming ?: return
+        priming = null
+        removeCallbacks(commitPrime)
+        removeCallbacks(finishPrime)
+        val (slot, view) = active
+        if (view.parent === pageHost) {
+            keepWarm(slot, view)
+        }
+    }
+    private fun buildWarm(slot: WarmSlot, target: WarmTarget, primeDisplayList: Boolean = false) {
+        finishPriming()
         val view = newPage(target.page, target.variant, Attention.AMBIENT)
-        keepWarm(slot, view)
-        pageHost.addView(view, LayoutParams(-1, -1))
-        view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
-        view.layout(0, 0, width, height)
+        if (primeDisplayList && !touching && width > 0 && height > 0) {
+            // Prime RenderNode display lists, text layouts and vector caches on one off-screen idle frame
+            // (0 visible pixels at translationX = width) before stashing INVISIBLE in cache.
+            view.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            view.translationX = width.toFloat()
+            view.translationY = 0f
+            view.active(false)
+            view.visibility = VISIBLE
+            pageHost.addView(view, 0, LayoutParams(-1, -1))
+            view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+            view.layout(0, 0, width, height)
+            priming = slot to view
+            // postOnAnimation runs in CALLBACK_ANIMATION (before draw); posting finishPrime there runs it strictly after the draw traversal.
+            postOnAnimation(commitPrime)
+        } else {
+            keepWarm(slot, view)
+            pageHost.addView(view, 0, LayoutParams(-1, -1))
+            view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+            view.layout(0, 0, width, height)
+        }
     }
     private fun keepWarm(slot: WarmSlot, view: PageView) {
         view.visibility = INVISIBLE
@@ -476,12 +561,29 @@ class ThinkStage(
         view.active(false)
         cache.put(slot, PageCacheKey(view.page.key, view.variant), view)
     }
+    /** O(1) touch-path stash: keeps an interrupted outgoing page warm without running warmTargets() or tick() on ACTION_DOWN. */
+    private fun stashWarm(view: PageView): Boolean {
+        val key = PageCacheKey(view.page.key, view.variant)
+        if (view.parent !== pageHost || view.page.key !in warmEligible || !canWarm() || key in cache) return false
+        val slot = DECK_FALLBACK_SLOTS.firstOrNull { cache.key(it) == null }
+            ?: if (lastSwipeDirection < 0) WarmSlot.RIGHT else WarmSlot.LEFT
+        keepWarm(slot, view)
+        return true
+    }
     private fun takePrepared(page: PluginPage, variant: String): PageView? = InputTrace.marked(InputTrace.TAKE) {
-        cache.take(PageCacheKey(page.key, variant))?.also {
+        val targetKey = PageCacheKey(page.key, variant)
+        val primed = priming?.takeIf { PageCacheKey(it.second.page.key, it.second.variant) == targetKey }?.let {
+            priming = null
+            removeCallbacks(commitPrime)
+            removeCallbacks(finishPrime)
+            it.second.also { v -> v.translationX = 0f; v.translationY = 0f }
+        }
+        (primed ?: cache.take(targetKey))?.also {
             previewChecked = false
             it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
-            it.bringToFront()
-            it.visibility = VISIBLE
+            if (it.visibility != VISIBLE) it.visibility = VISIBLE
+            if (offscreenColorsDirty) it.colors(palette)
+            if (offscreenNightDirty) it.night(night)
             it.tick(SystemClock.uptimeMillis(), store.current.attention)
         }
     }
@@ -489,7 +591,7 @@ class ThinkStage(
         val key = PageCacheKey(view.page.key, view.variant)
         val targets = if (view.parent === pageHost && canWarm()) warmTargets() else emptyMap()
         val slot = targets.entries.firstOrNull { it.value.key == key && it.value.page == view.page }?.key
-        if (slot != null && (slot == WarmSlot.BACK || view.photoStage || current?.photoStage == true) && key !in cache) {
+        if (slot != null && key !in cache) {
             cache.assign(targets.mapValues { it.value.key })
             keepWarm(slot, view)
             view.tick(SystemClock.uptimeMillis(), Attention.AMBIENT)
@@ -498,6 +600,7 @@ class ThinkStage(
         settledSince = 0L
         previewChecked = false
         applyDrift()
+        syncAmbient()
         queuePreview()
     }
     private fun newPage(page: PluginPage, variant: String, attention: Attention = store.current.attention): PageView = InputTrace.marked(InputTrace.NEW_PAGE) {
@@ -531,6 +634,7 @@ class ThinkStage(
         pageHost.removeView(boot)
         val vertical = next.transition == Transition.RISE || next.vertical && next.page == deck.page
         val direction = if (next.direction == 0) 1 else next.direction
+        if (!vertical && next.direction != 0) lastSwipeDirection = direction
         val extent = if (vertical) height.toFloat() else width.toFloat()
         if (old != null && old.page.key == next.page && !next.vertical) {
             // A removed hot-update variant is a local replacement, never a page slide.
@@ -550,14 +654,14 @@ class ThinkStage(
                 incoming.layout(0, 0, width, height)
             }
             if (next.transition == Transition.LAUNCH) {
+                if (pageHost.indexOfChild(incoming) < pageHost.indexOfChild(old)) incoming.bringToFront()
                 appTransition.launch(old, incoming, launchOrigin) { retire(old) }
                 InputTrace.launched(appTransition.millis)
             } else appTransition.back(old, incoming, launchOrigin) { retire(old) }
         } else if (old != null && !governor.reducedMotion && ValueAnimator.areAnimatorsEnabled()) {
             if (preview == null) position(incoming, direction * extent, vertical)
             val speed = if (commitDrag) velocity?.let { if (vertical) it.yVelocity else it.xVelocity } ?: 0f else 0f
-            springs += Motion.spring(position(incoming, vertical), 0f, speed, { position(incoming, it, vertical) })
-            springs += Motion.spring(position(old, vertical), -direction * extent, speed, { position(old, it, vertical) }) {
+            slidePair(incoming, old, position(incoming, vertical), 0f, -direction * extent, speed, vertical) {
                 retire(old)
             }
         } else {
@@ -568,6 +672,9 @@ class ThinkStage(
         // A page opened by tap or command rises in; one the finger already dragged into view must not blink.
         if (preview == null && old?.page?.key != next.page && !governor.reducedMotion && next.transition == Transition.SLIDE) incoming.enterAnimation()
         commitDrag = false
+        dragDirection = 0
+        neighborResolved = false
+        neighborVertical = false
         deck = next
         val navigable = router.navigablePages
         // An app, a takeover or the settings page is not one of the sequence's pages: no dots for it.
@@ -577,6 +684,7 @@ class ThinkStage(
         system.variantIndex = page.variants.indexOf(next.variant)
         system.shownAt = SystemClock.uptimeMillis()
         applyDrift()
+        syncAmbient()
         queuePreview()
         clock.wake()
     }
@@ -584,7 +692,44 @@ class ThinkStage(
     private fun position(view: View, value: Float, vertical: Boolean) {
         if (vertical) view.translationY = value else view.translationX = value
     }
-    private fun syncAmbient() { ambient.covered(current?.coversAmbient == true && neighbor == null && axis == 0) }
+    /** One critically damped settle drives both views in integer-pixel lockstep with zero edge overshoot. */
+    private fun slidePair(
+        primary: View,
+        secondary: View?,
+        from: Float,
+        to: Float,
+        secondaryOffset: Float,
+        speed: Float,
+        vertical: Boolean,
+        end: () -> Unit = {},
+    ) {
+        springs.removeAll { !it.isRunning }
+        springs += Motion.settle(from, to, speed, { value ->
+            val snapped = value.roundToInt().toFloat()
+            position(primary, snapped, vertical)
+            secondary?.let { position(it, snapped + secondaryOffset, vertical) }
+        }, end)
+    }
+    private fun syncAmbient() {
+        val active = current
+        val incoming = neighbor
+        val combinedScaleX = pageHost.scaleX * (active?.scaleX ?: 1f)
+        val combinedScaleY = pageHost.scaleY * (active?.scaleY ?: 1f)
+        val opaqueAlpha = active != null && active.alpha >= 1f
+        ambient.covered(
+            StageGesturePolicy.ambientCovered(
+                currentCoversAmbient = opaqueAlpha && active.coversAmbient,
+                hasNeighbor = incoming != null,
+                neighborCoversAmbient = incoming?.coversAmbient == true,
+                translationX = active?.translationX ?: 0f,
+                translationY = active?.translationY ?: 0f,
+                scaleX = combinedScaleX,
+                scaleY = combinedScaleY,
+                appTransitionRunning = appTransition.running,
+                springsRunning = springs.any { it.isRunning },
+            ),
+        )
+    }
     private fun applyDrift() {
         // Full-screen backdrops stay at the viewport edges, including in swipe previews.
         val backdropVisible = current?.opaque == true || neighbor?.opaque == true
@@ -596,8 +741,8 @@ class ThinkStage(
         neighbor?.burnInOffset(x, y)
     }
     private fun prepareNeighbor(direction: Int, vertical: Boolean) {
-        ambient.covered(false)
-        if (dragDirection == direction && neighbor != null) return
+        if (!vertical && direction != 0) lastSwipeDirection = direction
+        if (neighborResolved && dragDirection == direction && neighborVertical == vertical) return
         InputTrace.marked(InputTrace.PREPARE) { loadNeighbor(direction, vertical) }
     }
 
@@ -606,6 +751,8 @@ class ThinkStage(
         val previousDirection = dragDirection
         neighbor = null
         dragDirection = direction
+        neighborResolved = true
+        neighborVertical = vertical
         val page = if (vertical) router.currentPage else router.previewPage(direction)
         val variant = if (vertical) router.previewVariant(direction) else page?.let(router::rememberedVariant)
         if (page != null && variant != null) {
@@ -617,27 +764,42 @@ class ThinkStage(
             } else pageHost.removeView(previous)
         }
         applyDrift()
+        syncAmbient()
     }
     fun interruptForSleep() {
         current?.interruptFormInput()
         disarmLongPress()
+        longPressFired = false
+        touching = false
+        nativeTouch = false
+        nativeHorizontal = false
         cancelGesture()
         endPanelTouch()
     }
 
-    private fun cancelGesture() {
+    private fun cancelGesture(preserveNeighbor: Boolean = false) {
         cancelWarmLaunch()
         appTransition.snap()
+        pageHost.animate().cancel()
+        pageHost.scaleX = 1f
+        pageHost.scaleY = 1f
         system.backProgress = 0f
         system.upProgress = 0f
         springs.forEach(ValueAnimator::cancel)
         springs.clear()
-        neighbor?.let(pageHost::removeView)
+        val oldNeighbor = neighbor
         neighbor = null
+        if (oldNeighbor != null) {
+            if (!preserveNeighbor || !stashWarm(oldNeighbor)) {
+                pageHost.removeView(oldNeighbor)
+            }
+        }
         current?.apply { translationX = 0f; translationY = 0f }
         current?.releaseVertical(0f, 0f)
         axis = 0
         dragDirection = 0
+        neighborResolved = false
+        neighborVertical = false
         stackDrag = false
         commitDrag = false
         velocity?.recycle()
@@ -645,22 +807,32 @@ class ThinkStage(
         dragPrediction = null
         previewChecked = false
         applyDrift()
+        syncAmbient()
     }
     /** `tos.tile.animate` from a plugin (ADR-028). */
     fun playTileAnimation(pluginId: String, name: String) { current?.playTileAnimation(pluginId, name) }
     fun refreshSettings() {
+        finishPriming()
         current?.renderSettingsChanged(); neighbor?.renderSettingsChanged(); cache.views.forEach(PageView::renderSettingsChanged)
         current?.tick(SystemClock.uptimeMillis(), store.current.attention); clock.wake()
     }
     private fun tick(now: Long) {
         if (themeAnimating) {
             val t = ((now - themeStart).toFloat() / Motion.THEME).coerceIn(0f, 1f)
-            palette = fromPalette.blend(targetPalette, t * t * (3 - 2 * t))
-            applyColors(palette)
+            val paletteDone = fromPalette == targetPalette || t >= 1f
+            val nextPalette = if (paletteDone) targetPalette else fromPalette.blend(targetPalette, t * t * (3 - 2 * t))
+            if (nextPalette != appliedPalette || (paletteDone && offscreenColorsDirty)) {
+                palette = nextPalette
+                applyColors(palette, includeOffscreen = paletteDone)
+            }
             val n = ((now - themeStart).toFloat() / Motion.NIGHT).coerceIn(0f, 1f)
-            night = nightFrom + (nightTo - nightFrom) * n * n * (3 - 2 * n)
-            applyNight()
-            themeAnimating = t < 1
+            val nightDone = nightFrom == nightTo || n >= 1f
+            val nextNight = if (nightDone) nightTo else nightFrom + (nightTo - nightFrom) * n * n * (3 - 2 * n)
+            if (nextNight != appliedNight || (nightDone && offscreenNightDirty)) {
+                night = nextNight
+                applyNight(includeOffscreen = nightDone)
+            }
+            themeAnimating = !paletteDone || !nightDone
         }
         syncAmbient()
         ambient.tick(now)
@@ -669,11 +841,12 @@ class ThinkStage(
         panel.tick(now, governor.attention)
         // Reuse this clock's existing wakeups, without adding a tutorial frame loop or observer.
         if (practiceHint.visibility == VISIBLE) practiceHint.refreshMotion()
-        if (now - lastDrift >= 1_000) {
+        val animatingMotion = touching || axis != 0 || springs.any { it.isRunning } || appTransition.running
+        if (!animatingMotion && now - lastDrift >= 1_000) {
             BurnIn.offset(now).let { driftX = it.first; driftY = it.second }
             lastDrift = now
+            applyDrift()
         }
-        applyDrift()
         val systemActive = now < wakeUntil || now - system.shownAt < 2_600
         if (systemActive || system.wakeAt != 0L && now >= wakeUntil) {
             if (now >= wakeUntil) system.wakeAt = 0
@@ -684,30 +857,46 @@ class ThinkStage(
         governor.ambientAnimations = current?.ambientAnimations == true || neighbor?.ambientAnimations == true
         queuePreview()
     }
-    private fun applyColors(value: Palette) {
+    private fun applyColors(value: Palette, includeOffscreen: Boolean = true) {
+        appliedPalette = value
         ambient.colors(value)
         boot.setTextColor(value.primary)
         current?.colors(value)
         neighbor?.colors(value)
-        cache.views.forEach { it.colors(value) }
+        if (includeOffscreen) {
+            cache.views.forEach { it.colors(value) }
+            offscreenColorsDirty = false
+        } else if (cache.views.isNotEmpty()) {
+            offscreenColorsDirty = true
+        }
         overlayText.setTextColor(value.secondary)
         practiceHint.colors(value)
         panel.colors(value)
         system.palette = value
         system.invalidate()
     }
-    private fun applyNight() {
+    private fun applyNight(includeOffscreen: Boolean = true) {
+        appliedNight = night
         panel.night(night)
         current?.night(night)
         neighbor?.night(night)
-        cache.views.forEach { it.night(night) }
-        if (night <= 0f) { setLayerType(LAYER_TYPE_NONE, null); return }
-        val gray = floatArrayOf(.2126f, .7152f, .0722f)
-        val matrix = FloatArray(20)
-        val channels = floatArrayOf(1f, 59 / 255f, 47 / 255f)
-        for (row in 0..2) for (column in 0..2) matrix[row * 5 + column] = (if (row == column) 1f - night else 0f) + gray[column] * channels[row] * night
-        matrix[18] = 1f
-        nightPaint.colorFilter = ColorMatrixColorFilter(matrix)
+        if (includeOffscreen) {
+            cache.views.forEach { it.night(night) }
+            offscreenNightDirty = false
+        } else if (cache.views.isNotEmpty()) {
+            offscreenNightDirty = true
+        }
+        if (night <= 0f) {
+            if (layerType != LAYER_TYPE_NONE) setLayerType(LAYER_TYPE_NONE, null)
+            return
+        }
+        val inv = 1f - night
+        for (row in 0..2) {
+            val ch = NIGHT_CHANNELS[row] * night
+            val base = row * 5
+            for (column in 0..2) nightMatrix[base + column] = (if (row == column) inv else 0f) + NIGHT_GRAY[column] * ch
+        }
+        nightPaint.colorFilter = ColorMatrixColorFilter(nightMatrix)
         setLayerType(LAYER_TYPE_HARDWARE, nightPaint)
     }
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -717,6 +906,10 @@ class ThinkStage(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         clearPrepared()
+        disarmLongPress()
+        longPressFired = false
+        nativeTouch = false
+        nativeHorizontal = false
         cancelGesture()
         endPanelTouch()
         finishPracticeFeedback(cancelled = true)
@@ -728,23 +921,42 @@ class ThinkStage(
     private var nativeHorizontal = false
     private var gestureDownTime = -1L
 
+    private fun resetLongPressGesture() {
+        longPressFired = false
+        axis = 0
+        dragDirection = 0
+        neighborResolved = false
+        neighborVertical = false
+        stackDrag = false
+        nativeTouch = false
+        nativeHorizontal = false
+        dragPrediction = null
+        velocity?.recycle()
+        velocity = null
+    }
+
     private fun beginTouch(event: MotionEvent) {
         gestureDownTime = event.downTime
-        cancelGesture()
+        cancelGesture(preserveNeighbor = true)
         downX = event.x; downY = event.y; offset = 0f
         velocity?.recycle()
         velocity = VelocityTracker.obtain().also { it.addMovement(event) }
         dragPrediction = events.gesturePredictMillis.takeIf { it > 0 }?.let(::DragPrediction)
         onInteraction()
         armLongPress()
-        predictLaunch(downX, downY)
+        // Wait past the press-tilt frame before warming a tile target so ACTION_DOWN feedback is never stalled.
+        handler.removeCallbacks(predictLaunchTask)
+        handler.postDelayed(predictLaunchTask, PREDICT_LAUNCH_DELAY_MILLIS)
     }
 
     /** Let controls tap and lists scroll vertically; claim horizontal swipes after intent is clear. */
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         // While the control sheet is up it owns every touch; the page under it must not start a swipe or a long press.
         if (panel.showing) return false
-        if (longPressFired && (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) return true
+        if (longPressFired && (event.actionMasked == MotionEvent.ACTION_MOVE || event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) {
+            if (event.actionMasked != MotionEvent.ACTION_MOVE) resetLongPressGesture()
+            return true
+        }
         if (router.settingsOpen) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -858,7 +1070,6 @@ class ThinkStage(
                             onInteraction()
                             return true
                         }
-                        clearPrepared()
                         panel.beginPull(width, height)
                         down?.let { panel.pullTo(0f, it) }
                         panel.pullTo(dy, event)
@@ -929,18 +1140,20 @@ class ThinkStage(
         val down = panelDown
         panelTouch = PanelTouch.BACK
         handler.removeCallbacks(edgePress)
-        cancelGesture()
-        ambient.covered(false)
+        cancelGesture(preserveNeighbor = true)
         // The page Back leads to slides in from the left under the finger; an app that wants Back for itself has nothing to show there.
         (if (practiceActive() || panel.showing || current?.hasBack == true) null else router.previewBack())?.let { (page, variant) ->
             neighbor = takePrepared(page, variant) ?: newPage(page, variant).also { pageHost.addView(it, LayoutParams(-1, -1)) }
         }
         dragDirection = -1
+        neighborResolved = true
+        neighborVertical = false
         axis = 1
         offset = 0f
         velocity = VelocityTracker.obtain().also { tracker -> down?.let(tracker::addMovement); tracker.addMovement(event) }
         onInteraction()
         applyDrift()
+        syncAmbient()
         moveBackSwipe(event)
     }
 
@@ -949,6 +1162,7 @@ class ThinkStage(
         if (practiceActive()) return
         current?.let { position(it, if (neighbor == null) offset * .16f else offset, false) }
         neighbor?.let { position(it, offset - width, false) }
+        syncAmbient()
         system.backProgress = BackGesture.progress(offset, width.toFloat())
         system.backY = event.y
         system.invalidate()
@@ -980,6 +1194,9 @@ class ThinkStage(
                     settleBackSwipe(if (up) speed else 0f)
                 }
                 axis = 0
+                dragDirection = 0
+                neighborResolved = false
+                neighborVertical = false
                 endPanelTouch()
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -987,6 +1204,9 @@ class ThinkStage(
                 system.invalidate()
                 settleBackSwipe(0f)
                 axis = 0
+                dragDirection = 0
+                neighborResolved = false
+                neighborVertical = false
                 endPanelTouch()
                 panelTouch = PanelTouch.SWALLOW
             }
@@ -995,9 +1215,34 @@ class ThinkStage(
     }
 
     private fun settleBackSwipe(speed: Float) {
-        current?.let { view -> springs += Motion.spring(position(view, false), 0f, speed, { position(view, it, false) }) }
-        neighbor?.let { view ->
-            springs += Motion.spring(position(view, false), -width.toFloat(), speed, { position(view, it, false) }) { retire(view) }
+        val active = current
+        val incoming = neighbor
+        val settleSpeed = StageGesturePolicy.releaseVelocity(speed, incoming != null)
+        if (active != null) {
+            val start = position(active, false)
+            if (incoming == null && (abs(start) < .5f || governor.reducedMotion || !ValueAnimator.areAnimatorsEnabled())) {
+                position(active, 0f, false)
+                syncAmbient()
+            } else if (governor.reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+                position(active, 0f, false)
+                incoming?.let(::retire)
+                syncAmbient()
+            } else {
+                slidePair(active, incoming, start, 0f, -width.toFloat(), settleSpeed, false) {
+                    incoming?.let(::retire)
+                    syncAmbient()
+                }
+            }
+        } else if (incoming != null) {
+            if (governor.reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+                retire(incoming)
+                syncAmbient()
+            } else {
+                springs += Motion.settle(position(incoming, false), -width.toFloat(), settleSpeed, { position(incoming, it.roundToInt().toFloat(), false) }) {
+                    retire(incoming)
+                    syncAmbient()
+                }
+            }
         }
     }
 
@@ -1017,6 +1262,7 @@ class ThinkStage(
         offset = (panelDownY - event.y).coerceAtLeast(0f)
         if (practiceActive()) return
         current?.let { position(it, -offset * .16f, true) }
+        syncAmbient()
         system.upProgress = BackGesture.progress(offset, height.toFloat())
         system.invalidate()
         if (InputTrace.enabled) InputTrace.applied(InputTrace.UP, current?.translationY ?: 0f)
@@ -1051,8 +1297,15 @@ class ThinkStage(
 
     private fun settleUpSwipe(speed: Float) {
         current?.let { view ->
-            if (governor.reducedMotion || !ValueAnimator.areAnimatorsEnabled()) position(view, 0f, true)
-            else springs += Motion.spring(position(view, true), 0f, -speed * .16f, { position(view, it, true) })
+            val start = position(view, true)
+            if (abs(start) < .5f || governor.reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+                position(view, 0f, true)
+                syncAmbient()
+            } else {
+                springs += Motion.settle(start, 0f, -speed * StageGesturePolicy.RUBBER_BAND_FACTOR, { position(view, it.roundToInt().toFloat(), true) }) {
+                    syncAmbient()
+                }
+            }
         }
     }
 
@@ -1114,7 +1367,14 @@ class ThinkStage(
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelWarmLaunch()
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (launchTarget != null && max(abs(event.x - downX), abs(event.y - downY)) > slop) cancelWarmLaunch()
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(predictLaunchTask)
+                if (launchTarget != null && max(abs(event.x - downX), abs(event.y - downY)) > slop) cancelWarmLaunch()
+            }
+            MotionEvent.ACTION_MOVE -> if (max(abs(event.x - downX), abs(event.y - downY)) > slop) {
+                handler.removeCallbacks(predictLaunchTask)
+                if (launchTarget != null) cancelWarmLaunch()
+            }
         }
         practiceHint.touch(if (practiceActive() && event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL) PointF(event.x, event.y) else null)
         if (panelGesture(event)) {
@@ -1144,6 +1404,7 @@ class ThinkStage(
             }
             MotionEvent.ACTION_POINTER_DOWN -> disarmLongPress()
             MotionEvent.ACTION_MOVE -> {
+                if (longPressFired) return true
                 velocity?.addMovement(event)
                 val dx = event.x - downX
                 val dy = event.y - downY
@@ -1160,10 +1421,7 @@ class ThinkStage(
                 maintenanceArmed = false
                 if (longPressFired) {
                     // The press already opened settings; lifting the finger must not also tap a card.
-                    longPressFired = false
-                    axis = 0
-                    velocity?.recycle()
-                    velocity = null
+                    resetLongPressGesture()
                     return true
                 }
                 // A brief fling may have no MOVE beyond slop. Use its final coordinates so it
@@ -1192,10 +1450,33 @@ class ThinkStage(
                         commitDrag = true
                         if (vertical) router.changeVariant(dragDirection) else router.navigate(dragDirection)
                     } else {
-                        current?.let { view -> springs += Motion.spring(position(view, vertical), 0f, speed, { position(view, it, vertical) }) }
-                        neighbor?.let { view ->
-                            springs += Motion.spring(position(view, vertical), dragDirection * extent.toFloat(), speed, { position(view, it, vertical) }) {
-                                retire(view)
+                        val active = current
+                        val incoming = neighbor
+                        val settleSpeed = StageGesturePolicy.releaseVelocity(speed, incoming != null)
+                        if (active != null) {
+                            val start = position(active, vertical)
+                            if (incoming == null && (abs(start) < .5f || governor.reducedMotion || !ValueAnimator.areAnimatorsEnabled())) {
+                                position(active, 0f, vertical)
+                                syncAmbient()
+                            } else if (governor.reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+                                position(active, 0f, vertical)
+                                incoming?.let(::retire)
+                                syncAmbient()
+                            } else {
+                                slidePair(active, incoming, start, 0f, dragDirection * extent.toFloat(), settleSpeed, vertical) {
+                                    incoming?.let(::retire)
+                                    syncAmbient()
+                                }
+                            }
+                        } else if (incoming != null) {
+                            if (governor.reducedMotion || !ValueAnimator.areAnimatorsEnabled()) {
+                                retire(incoming)
+                                syncAmbient()
+                            } else {
+                                springs += Motion.settle(position(incoming, vertical), dragDirection * extent.toFloat(), settleSpeed, { position(incoming, it.roundToInt().toFloat(), vertical) }) {
+                                    retire(incoming)
+                                    syncAmbient()
+                                }
                             }
                         }
                     }
@@ -1208,6 +1489,9 @@ class ThinkStage(
                     performClick()
                 }
                 axis = 0
+                dragDirection = 0
+                neighborResolved = false
+                neighborVertical = false
                 stackDrag = false
                 // Velocity is retained until the StateFlow navigation commit consumes it.
             }
@@ -1247,8 +1531,18 @@ class ThinkStage(
     }
 
     private fun positionDrag(displayed: Float, vertical: Boolean) {
-        current?.let { position(it, if (neighbor == null) displayed * .16f else displayed, vertical) }
-        neighbor?.let { position(it, displayed + dragDirection * if (vertical) height else width, vertical) }
+        val activeCurrent = current
+        val activeNeighbor = neighbor
+        val currentTranslation = StageGesturePolicy.dragTranslation(
+            displayed = displayed,
+            hasNeighbor = activeNeighbor != null,
+            currentOpaque = activeCurrent?.opaque == true,
+        )
+        activeCurrent?.let { position(it, currentTranslation, vertical) }
+        if (activeNeighbor != null) {
+            position(activeNeighbor, currentTranslation + dragDirection * if (vertical) height else width, vertical)
+        }
+        syncAmbient()
     }
 
     /** Static guidance plus one cached RenderThread pointer; recognition and navigation stay with ThinkStage. */
@@ -1435,7 +1729,22 @@ class ThinkStage(
     override fun performClick(): Boolean { super.performClick(); return true }
 
     companion object {
+        private const val DECK_WARM_LIMIT = 7
+        private val RIGHT_MOMENTUM_DELTAS = intArrayOf(-1, 1, -2, 2, -3, 3)
+        private val LEFT_MOMENTUM_DELTAS = intArrayOf(1, -1, 2, -2, 3, -3)
+        private val RIGHT_MOMENTUM_SLOTS = arrayOf(
+            WarmSlot.LEFT, WarmSlot.RIGHT, WarmSlot.DECK_1, WarmSlot.DECK_2, WarmSlot.DECK_3, WarmSlot.DECK_4,
+        )
+        private val LEFT_MOMENTUM_SLOTS = arrayOf(
+            WarmSlot.RIGHT, WarmSlot.LEFT, WarmSlot.DECK_1, WarmSlot.DECK_2, WarmSlot.DECK_3, WarmSlot.DECK_4,
+        )
+        private val DECK_FALLBACK_SLOTS = listOf(
+            WarmSlot.LEFT, WarmSlot.RIGHT, WarmSlot.DECK_1, WarmSlot.DECK_2, WarmSlot.DECK_3, WarmSlot.DECK_4, WarmSlot.LAUNCH,
+        )
         private const val WARM_SETTLE_MILLIS = 300L
+        private const val PREDICT_LAUNCH_DELAY_MILLIS = 65L
+        private val NIGHT_GRAY = floatArrayOf(.2126f, .7152f, .0722f)
+        private val NIGHT_CHANNELS = floatArrayOf(1f, 59 / 255f, 47 / 255f)
         const val LONG_PRESS_MILLIS = 600L
         const val FEEDBACK_AFTER_MILLIS = 300L
     }

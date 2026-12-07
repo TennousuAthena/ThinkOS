@@ -6,11 +6,14 @@ ThinkOS 不只是一个安卓应用，也是一套对安卓的整体改动（ADR
 |---|---|---|
 | `thinkos-cast` | root 守护进程：代应用向 wpa_supplicant 设置 Wi-Fi Display（Miracast）Sink 信息，让手机和电脑能把设备当作无线显示器发现 | `android/.../cast/miracast/` |
 | `thinkos-immersive` | Vector（Xposed）模块1.2：全局抑制临时系统栏与键盘主动显示导航栏；原生左缘固定Back、底缘私有Home通知 | ADR-046全局手势 |
-| `thinkos-shell` | Magisk开机固定事务1.1/协议2：授予ThinkOS悬浮窗、全局隐藏状态栏和导航栏；没有root守护进程或触摸读取器 | ADR-046全局控制栏与返回边缘 |
+| `thinkos-shell` | Magisk 开机事务（协议 2）授予 ThinkOS 悬浮窗权限、配置全局系统栏并保存原值 | ADR-046 全局控制栏与返回边缘 |
 | `thinkos-certs` | Mozilla/curl 2026-10-20 的117张根证书，系统目录无痕覆盖；不运行守护进程 | `docs/41-ca-trust.md`；持久安装与重启归人工 |
-| `thinkos-power` | root 守护进程：盯系统主供电轨 VPH_PWR，拔电源线掉压时 `sync`、紧急只读、灭背光，再看电压回来（重启）还是继续掉（关机）。**未装进设备，阈值待拔线实验** | `docs/40-power-loss.md`；不和应用说话，应用没有它也照常工作 |
+| `thinkos-power` | 提供手动关机与背光租约。自动掉电保护使用 VPH_PWR；Sparrow 需先完成本机校准 | [电源行为与物理验收](../docs/40-power-loss.md) |
 | `thinkos-updater` | 独立系统根验签、固定七id的受限模块OTA与应用安装事务；应用只经窄接口提交只读FD，不`su` | `android/.../update/`；未持久部署，首次安装和模块外守卫归人工，仅备用机 |
 | `timesync` | 已纳入源码的开机校时模块 | `system/timesync/`、`build-timesync.sh`；来源见该目录的`ORIGIN.json` |
+| `thinkos-btsink` | 为需要覆盖的 starfire 开启蓝牙接收。Sparrow 原厂已开启相关资源并运行接收服务 | [蓝牙原厂包检查](thinkos-btsink/README.md) |
+
+第二目标的逐项实测和持久安装前提见 [Sparrow 验收记录](../docs/sparrowprc.md)。
 
 ## thinkos-updater
 
@@ -86,10 +89,11 @@ shell.sh只操作固定ThinkOS包的SYSTEM_ALERT_WINDOW、policy_control和运�
 ```
 thinkos-cast/
   module.prop       Magisk 模块说明（id thinkos-cast）
-  customize.sh      安装检查：只接受 32 位 ARM、API 27+，设权限
+  customize.sh      核验目标和 ABI，离线也能安装
   service.sh        开机后拉起守护进程，退出后 3 秒重启
   sepolicy.rule     一条规则：wpa_supplicant 回复守护进程（permissive 的设备上只记日志，enforcing 下会被拒）
   src/wfdd.c        守护进程
+  src/shared_wfd.c  SparrowPRC 原厂 P2P 设置的保存与恢复
   META-INF/         Magisk 模块包的标准安装器
 build.sh            构建（armv7 模块包；--host 出本机测试版）
 install.sh          构建并装到设备（人工执行）
@@ -107,8 +111,8 @@ test/               对着假的 wpa_supplicant 的主机测试
 | 请求 | 做什么 | 回答 |
 |---|---|---|
 | `HELLO` | 探活 | `OK thinkos-wfdd 1` |
-| `SINK_ON <控制端口> <设备名>` | `SET wifi_display 1`、`WFD_SUBELEM_SET 0 <主 Sink，会话可用，端口，50 Mbps>`、`SET device_name`、`P2P_EXT_LISTEN 500 2500` | `OK`，或 `ERR bad-port` / `bad-name` / `wpa-down` / `wpa-silent` / `wpa-refused` |
-| `SINK_OFF` | 撤销以上，并移除 P2P 组 | `OK` |
+| `SINK_ON <控制端口> <设备名>` | 设置无线显示开关、主 Sink 信息元素及设备名。starfire 另设置周期监听 | `OK`，或 `ERR bad-port` / `bad-name` / `wpa-down` / `wpa-silent` / `wpa-refused` |
+| `SINK_OFF` | starfire 关闭广播、停止周期监听并移除 P2P 组。SparrowPRC 恢复本次改动的字段 | `OK`，SparrowPRC 端点离线或恢复受阻时返回对应的 `ERR wpa-*` |
 | `STATUS` | 当前状态 | `OK sink=on port=7236 wpa=up wfd=000600111c440032 name=…` |
 
 只接受 root 与 ThinkOS 应用（`SO_PEERCRED` 查 uid，包名从 `/data/system/packages.list` 查，每次连接重新查）；别人得到 `ERR denied`，什么也不会发给 wpa_supplicant。名字只收 1–32 字节的可见字符，不含 `"`、`\`、`` ` ``、`$`。不是通用的 wpa 代理：没有任何办法让它发别的命令。
@@ -116,12 +120,12 @@ test/               对着假的 wpa_supplicant 的主机测试
 ### 构建、测试、安装
 
 ```bash
-system/build.sh                       # system/build/thinkos-cast-v1.0.zip
-system/test/run.sh                    # 18 项，对着假的 wpa_supplicant
+system/build.sh                       # system/build/thinkos-cast-v1.2.zip
+system/build.sh --host && python3 -I system/test/test_wfdd.py
 system/install.sh                     # 装到设备（人工）；装完重启
 ```
 
-开发时不想装，可以不持久地跑同一份程序（重启后消失）：
+starfire 开发时可临时运行同一份程序：
 
 ```bash
 adb push system/build/wfdd-armv7 /data/local/tmp/wfdd-test
@@ -131,10 +135,14 @@ adb shell 'su -c "kill $(pidof wfdd-test)"'     # 停（会先撤销 Sink）
 
 日志在 logcat，标签 `ThinkOS-wfdd`。
 
+SparrowPRC 仅支持 `module-target.sh` 列出的原厂 API 27 固件和 ARMv7 兼容 ABI。Magisk 安装时 Wi-Fi 可以关闭。服务运行时在 `/data/misc/wifi/sockets/p2p0` 读取 `GET wifi_display`、`WFD_SUBELEM_GET 0` 和 `GET device_name`。如果无线显示已启用且原有 WFD 元素非空，服务保留对方广播并返回 `ERR wpa-refused`。可以开启时，服务先把原值和 socket 身份原子保存到 root 私有目录 `/data/adb/thinkos-cast`。关闭或异常退出后，只恢复同一 supplicant 中仍为 ThinkOS 所设值的字段。遇到新 socket，启用的会话重新读取基线。组和扩展监听始终由原厂框架管理。
+
+SparrowPRC 临时验收需以 root 运行 `wfdd --listen @thinkos-wfd --shared-state /data/local/tmp/<本次私有目录>/cast-state`。开始前记录上述三项值，确认没有正在使用的 P2P 组。执行一轮开启与关闭，逐项比较原值，设备名、显示开关和原有信息元素都应恢复。出现异常时保留该私有目录，重启同一测试程序继续恢复。
+
 ### 已知限制
 
 - SELinux enforcing 下没有验证（设备是 permissive）。
-- 只在 Lineage 15.1（API 27）、Magisk 27、`wpa_supplicant` 的控制 socket 在 `/data/misc/wifi/sockets/p2p0` 的设备上试过。路径不同时用 `--wpa-socket`。
+- starfire 的既有验收环境为 Lineage 15.1（API 27）、Magisk 27。SparrowPRC 上的手机或 Windows 真实发现、配对和播放仍需单独验收。
 - 守护进程不处理 P2P 连接请求：确认框由 Android 的 Wi-Fi Direct 栈弹出。
 
 ## thinkos-immersive

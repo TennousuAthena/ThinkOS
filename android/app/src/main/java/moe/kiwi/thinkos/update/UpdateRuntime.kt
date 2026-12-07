@@ -3,7 +3,6 @@ package moe.kiwi.thinkos.update
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -128,7 +127,7 @@ internal class UpdateRuntime(private val context: Context, private val settings:
         })
         notices.start()
         scope.launch {
-            combine(store.state, KioskState.foregroundState) { state, _ -> state.attention }.collect {
+            combine(store.state.map { it.attention }.distinctUntilChanged(), KioskState.foregroundState) { attention, _ -> attention }.collect {
                 publishEnvironment()
             }
         }
@@ -424,12 +423,7 @@ internal class UpdateRuntime(private val context: Context, private val settings:
         scope.cancel()
     }
 
-    @Suppress("DEPRECATION")
-    private fun installedDevice(): UpdateCatalog.Device {
-        val installed = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
-        return UpdateCatalog.Device(Build.DEVICE, Build.VERSION.SDK_INT, installed.versionCode,
-            UpdateCatalog.sha256(installed.signatures!!.single().toByteArray()))
-    }
+    private fun installedDevice() = UpdateDevice.installed(context)
 
     /** Also used by native tests with RAM-only keys and an owned cache root;
      * production never reads test keys from files/settings or another app. */

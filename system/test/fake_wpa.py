@@ -12,6 +12,7 @@ class FakeWpa:
         self.subelem = ''
         self.device_name = 'Android_test'
         self.ext_listen = None
+        self.groups = set()
         self.refuse = set()          # command prefixes answered with FAIL
         self.silent = False          # answer nothing at all
         self._sock = None
@@ -55,13 +56,15 @@ class FakeWpa:
             self.wifi_display = command.split()[-1]; return 'OK\n'
         if command == 'GET wifi_display': return self.wifi_display + '\n'
         if command.startswith('WFD_SUBELEM_SET 0 '):
-            self.subelem = command.split()[-1]; return 'OK\n'
+            self.subelem = command[len('WFD_SUBELEM_SET 0 '):]; return 'OK\n'
         if command == 'WFD_SUBELEM_GET 0': return self.subelem + '\n'
+        if command == 'GET device_name': return self.device_name + '\n'
         if command.startswith('SET device_name '):
             self.device_name = command[len('SET device_name '):]; return 'OK\n'
         if command == 'P2P_EXT_LISTEN':
             self.ext_listen = None; return 'OK\n'
         if command.startswith('P2P_EXT_LISTEN '):
             self.ext_listen = tuple(int(x) for x in command.split()[1:]); return 'OK\n'
-        if command == 'P2P_GROUP_REMOVE *': return 'OK\n'
+        if command == 'P2P_GROUP_REMOVE *':
+            self.groups.clear(); return 'OK\n'
         return 'UNKNOWN COMMAND\n'

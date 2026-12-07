@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import moe.kiwi.thinkos.update.UpdateCatalog
+import moe.kiwi.thinkos.update.UpdateDevice
 import moe.kiwi.thinkos.update.UpdateFixture
 import moe.kiwi.thinkos.update.UpdatePackageVerifier
 import org.json.JSONArray
@@ -44,9 +45,8 @@ internal object InstallPrototype {
         val name = metadata.getString("version"); val code = metadata.getInt("code")
         check(UpdateCatalog.versionCode(name) == code)
         check(if (downgrade) code == installed.versionCode - 1 else code > installed.versionCode)
-        val device = UpdateCatalog.Device(android.os.Build.DEVICE, 27, installed.versionCode,
-            UpdateCatalog.sha256(installed.signatures!!.single().toByteArray()))
-        val fixture = UpdateFixture()
+        val device = UpdateDevice.installed(context)
+        val fixture = UpdateFixture(requireNotNull(UpdateDevice.catalogName))
         val json = fixture.catalog().apply {
             getJSONObject("release").put("version", name).put("code", code).put("device", JSONArray().put(device.name))
                 .put("size", metadata.getLong("size")).put("sha256", metadata.getString("sha256")).put("signer", device.signer)

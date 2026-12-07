@@ -5,6 +5,7 @@ and its ARM ELF header is data that is never loaded or installed. These are not
 the owner's formal keys or an OTA-5 device acceptance run.
 """
 import argparse
+import atexit
 import contextlib
 import copy
 import hashlib
@@ -83,11 +84,21 @@ class LanAddressTest(unittest.TestCase):
                 os.close(descriptor)
 
 
+_SHARED_OTA_MATERIAL = None
+
+
 class OtaLanTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        global _SHARED_OTA_MATERIAL
+        if _SHARED_OTA_MATERIAL is not None:
+            for key, value in _SHARED_OTA_MATERIAL.items():
+                setattr(cls, key, value)
+            return
         cls.material = tempfile.TemporaryDirectory(prefix='thinkos disposable real LAN signatures ')
+        atexit.register(cls.material.cleanup)
         cls.material_root = Path(cls.material.name).resolve()
+        cls._apk_cache = {}
         cls.password = 'disposable LAN fixture passphrase'
         cls.environment = common.secret_environment(cls.password)
         java = subprocess.run(['/usr/libexec/java_home', '-v', '17'], check=True, capture_output=True, text=True).stdout.strip()
@@ -135,11 +146,17 @@ class OtaLanTest(unittest.TestCase):
         (cls.public / 'apk-certificate.der').write_bytes(certificate)
         (cls.public / 'key-inventory.json').write_bytes(common.json_bytes({'schema': 1, 'apk': {'alias': 'thinkos', 'sha256': cls.signer}}))
         cls.base_apk = cls.make_apk(cls.material_root / 'base-apk')
+        _SHARED_OTA_MATERIAL = {
+            name: getattr(cls, name)
+            for name in ('material', 'material_root', '_apk_cache', 'password', 'environment', 'keytool', 'tools',
+                         'aapt2', 'zipalign', 'android_jar', 'private', 'public', 'fixture_source', 'assets',
+                         'keys', 'system', 'keystore', 'other_keystore', 'signer', 'base_apk')
+        }
 
     @classmethod
     def tearDownClass(cls):
-        cls.environment.pop(common.PRIVATE_PASSWORD_ENV, None)
-        cls.material.cleanup()
+        # Shared process-scoped disposable material is cleaned up via atexit.
+        pass
 
     @classmethod
     def run_fixture(cls, command):
@@ -152,7 +169,15 @@ class OtaLanTest(unittest.TestCase):
     def make_apk(cls, work, *, package='moe.kiwi.thinkos', debuggable=False, sdk=27, abi='armeabi-v7a',
                  bad_elf=False, keystore=None, changed_roots=False, version='0.2.0', code=2000,
                  include_native=True, include_roots=True):
-        work.mkdir()
+        cache_key = (package, debuggable, sdk, abi, bad_elf, str(keystore or cls.keystore),
+                     changed_roots, version, code, include_native, include_roots)
+        cached = cls._apk_cache.get(cache_key)
+        if cached is not None and cached.is_file():
+            work.mkdir(parents=True, exist_ok=True)
+            signed = work / 'signed.apk'
+            shutil.copyfile(cached, signed)
+            return signed
+        work.mkdir(parents=True, exist_ok=True)
         manifest = work / 'AndroidManifest.xml'
         manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
                             'package="' + package + '" android:versionCode="' + str(code) + '" android:versionName="' + version + '">'
@@ -180,6 +205,11 @@ class OtaLanTest(unittest.TestCase):
                          '--ks-pass', 'env:' + common.PRIVATE_PASSWORD_ENV, '--key-pass', 'env:' + common.PRIVATE_PASSWORD_ENV,
                          '--v4-signing-enabled', 'false', '--out', signed, aligned])
         cls.run_fixture([cls.tools[1], 'verify', '--verbose', '--print-certs', signed])
+        cache_dir = cls.material_root / 'apk-cache'
+        cache_dir.mkdir(exist_ok=True)
+        cached_copy = cache_dir / ('variant-' + str(len(cls._apk_cache)) + '.apk')
+        shutil.copyfile(signed, cached_copy)
+        cls._apk_cache[cache_key] = cached_copy
         return signed
 
     def setUp(self):

@@ -89,6 +89,24 @@ class UpdatePublicStatusTest {
         assertFalse(value.can_download); assertFalse(value.can_install)
     }
 
+    @Test fun starfireOnlyModuleTargetsStayHiddenOnSparrowEvenWithAWorkingUpdater() {
+        val catalog = fixture.verified(fixture.catalog().apply {
+            getJSONObject("release").getJSONArray("modules").put(fixture.module())
+        })
+        val reason = catalog.ineligible(fixture.device.copy(name = "sparrowprc"))
+        val state = available().state.copy(phase = "IDLE", catalog_digest = catalog.digest)
+        val controller = available().copy(state = state, offer = UpdateSession.Offer(catalog.digest, catalog.document.release, reason))
+        val updater = ModuleUpdateRuntime.View(available = true, inventoryReadable = true, inventoryManaged = true,
+            installedCodes = mapOf("timesync" to 1))
+        val status = UpdatePublicStatus.read(controller, env, policy, "0.1.1", 1001, Locale.ENGLISH, updater)
+        assertEquals("unavailable", status.phase)
+        assertEquals("incompatible", status.error)
+        assertTrue(status.components.isEmpty())
+        assertFalse(status.can_download)
+        assertFalse(status.can_install)
+        assertEquals(1, status.inventory!!.modules.single { it.id == "timesync" }.installed_code)
+    }
+
     @Test fun componentMetadataIsBoundToAuthenticatedTargetAndNeverInventsBytesOrResults() {
         val catalog = fixture.verified(fixture.catalog().apply { getJSONObject("release").getJSONArray("modules").put(fixture.module()) })
         val module = catalog.document.release.modules.single()

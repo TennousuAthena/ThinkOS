@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./build.sh --host >/dev/null
+python3 -I test/test_module_target.py
 # Every module's own host suite is part of the gate, so a change to any of them (and to what OTA installs) is caught here.
 for runner in btsink power guard shell certs immersive timesync; do
   bash "test/run-$runner.sh"

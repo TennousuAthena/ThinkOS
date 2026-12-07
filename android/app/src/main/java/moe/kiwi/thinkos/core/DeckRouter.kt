@@ -22,6 +22,7 @@ class DeckRouter(
     private val onboardingDone: () -> Int = { OnboardingPolicy.VERSION },
 ) {
     private val preferences = context.getSharedPreferences("deck", Context.MODE_PRIVATE)
+    private val rememberedVariants = HashMap<String, String>()
     var lastNavigationReason = "initial"; private set
     var navigationGeneration = 0L; private set
     var pages: List<PluginPage> = emptyList(); private set
@@ -170,13 +171,24 @@ class DeckRouter(
         val index = deck.indexOfFirst { it.key == store.current.deck.page }.coerceAtLeast(0)
         return deck[Math.floorMod(index + delta, deck.size)]
     }
+    fun previewDeckPages(deltas: IntArray): List<PluginPage> {
+        val deck = navigablePages
+        if (deck.size < 2 || !nav.isEmpty) return emptyList()
+        val index = deck.indexOfFirst { it.key == store.current.deck.page }.coerceAtLeast(0)
+        return List(deltas.size) { i -> deck[Math.floorMod(index + deltas[i], deck.size)] }
+    }
     fun previewVariant(delta: Int): String? {
         val page = currentPage ?: return null
         if (page.variants.size < 2) return null
         val index = page.variants.indexOf(store.current.deck.variant).coerceAtLeast(0)
         return page.variants[Math.floorMod(index + delta, page.variants.size)]
     }
-    fun rememberedVariant(page: PluginPage): String = preferences.getString(page.key, null)?.takeIf { it in page.variants } ?: page.variants.firstOrNull() ?: "digital"
+    fun rememberedVariant(page: PluginPage): String {
+        val stored = rememberedVariants[page.key] ?: preferences.getString(page.key, null)?.also {
+            rememberedVariants[page.key] = it
+        }
+        return stored?.takeIf { it in page.variants } ?: page.variants.firstOrNull() ?: "digital"
+    }
     fun navigate(delta: Int) {
         val deck = navigablePages
         if (deck.size < 2 || !nav.isEmpty) return
@@ -225,6 +237,7 @@ class DeckRouter(
 
     /** The panel's apps button and public launcher target open the application tiles. */
     fun launcher(): Boolean {
+        if (onboardingLocked) { noteInteraction(); return false }
         val target = launcherPage ?: return false
         handler.removeCallbacks(settingsIdle)
         handler.removeCallbacks(onboardingIdle)
@@ -288,6 +301,7 @@ class DeckRouter(
         lastLocal = SystemClock.elapsedRealtime()
         val current = page.variants.indexOf(store.current.deck.variant).coerceAtLeast(0)
         val variant = page.variants[Math.floorMod(current + delta, page.variants.size)]
+        rememberedVariants[page.key] = variant
         preferences.edit().putString(page.key, variant).apply()
         nav.variantChanged(variant)
         store.update { it.copy(deck = it.deck.copy(variant = variant, direction = delta, vertical = true, transition = Transition.SLIDE)) }
@@ -354,7 +368,9 @@ class DeckRouter(
     // ---- moving ----
 
     private fun resolveVariant(page: PluginPage, forced: String?): String {
-        val stored = forced ?: preferences.getString(page.key, null)
+        val stored = forced ?: rememberedVariants[page.key] ?: preferences.getString(page.key, null)?.also {
+            rememberedVariants[page.key] = it
+        }
         return stored?.takeIf { it in page.variants } ?: page.variants.firstOrNull() ?: "digital"
     }
 

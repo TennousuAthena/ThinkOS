@@ -50,6 +50,18 @@ class MainActivity : Activity(), RuntimeHost.Observer {
     private var normalTouchStream = false
     private var sleepForeground = false
     private var displayBrightness = 1f
+    private var appliedScreenBrightness = Float.NaN
+    private var lastBrightnessApplyAt = 0L
+    private val brightnessHandler = Handler(Looper.getMainLooper())
+    private val applyBrightness = Runnable { commitScreenBrightness() }
+    private fun commitScreenBrightness() {
+        if (isFinishing || isDestroyed) return
+        val target = displayBrightness
+        if (appliedScreenBrightness == target && window.attributes.screenBrightness == target) return
+        appliedScreenBrightness = target
+        lastBrightnessApplyAt = android.os.SystemClock.uptimeMillis()
+        window.attributes = window.attributes.apply { screenBrightness = target }
+    }
     private fun updateSleepBacklight() {
         SleepBacklight.set(this, sleeping && sleepForeground && hasWindowFocus() &&
             displayBrightness <= 0.03f && host.system.sleepBacklightVerified)
@@ -160,6 +172,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         super.onPause()
     }
     override fun onDestroy() {
+        brightnessHandler.removeCallbacks(applyBrightness)
         clockFrameListener?.let(window::removeOnFrameMetricsAvailableListener)
         clockFrameListener = null
         if (BuildConfig.DEBUG) { TouchInjection.sink = null; TouchInjection.legalState = null; TouchInjection.updateState = null }
@@ -502,8 +515,19 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         updateSleepBacklight()
     }
     override fun onBrightness(value: Float) {
-        displayBrightness = value.coerceIn(0.03f, 1f)
-        window.attributes = window.attributes.apply { screenBrightness = displayBrightness }
+        val next = value.coerceIn(0.03f, 1f)
+        displayBrightness = next
+        val now = android.os.SystemClock.uptimeMillis()
+        val elapsed = now - lastBrightnessApplyAt
+        // Window.setAttributes triggers a synchronous relayoutWindow() Binder IPC that stalls SurfaceFlinger.
+        // Coalesce rapid consecutive slider/fade updates to <= 5 Hz while applying initial/final/sleep steps immediately.
+        if (sleeping || appliedScreenBrightness.isNaN() || elapsed >= BRIGHTNESS_IPC_INTERVAL_MS) {
+            brightnessHandler.removeCallbacks(applyBrightness)
+            commitScreenBrightness()
+        } else {
+            brightnessHandler.removeCallbacks(applyBrightness)
+            brightnessHandler.postDelayed(applyBrightness, BRIGHTNESS_IPC_INTERVAL_MS - elapsed)
+        }
         if (sleeping && displayBrightness == 0.03f) updateSleepBacklight()
     }
     override fun onError(pluginId: String, message: String) {
@@ -614,7 +638,10 @@ class MainActivity : Activity(), RuntimeHost.Observer {
             listOf(maintenance, diagnosticDialog, legal, updates, miracastModule).any { it?.isShowing == true })
     }
 
-    private companion object { const val STORAGE_PERMISSION_REQUEST = 1027 }
+    private companion object {
+        const val STORAGE_PERMISSION_REQUEST = 1027
+        const val BRIGHTNESS_IPC_INTERVAL_MS = 200L
+    }
 
     /** Debug builds only (set in onCreate): the way the debug receiver puts a touch through exactly the path a finger takes. */
     object TouchInjection {

@@ -32,6 +32,8 @@ internal object PluginFiles {
         val array = json.getJSONArray("files")
         require(array.length() in 1..128) { "file index exceeds 128 files" }
         val folded = mutableMapOf<String, String>()
+        val foldedFiles = hashSetOf<String>()
+        val foldedDirs = hashSetOf<String>()
         var total = 0L
         val files = (0 until array.length()).map { n ->
             val item = array.getJSONObject(n)
@@ -42,8 +44,16 @@ internal object PluginFiles {
             val parts = path.split('/')
             parts.indices.forEach { end ->
                 val prefix = parts.take(end + 1).joinToString("/")
-                val previous = folded.put(prefix.lowercase(Locale.ROOT), prefix)
+                val key = prefix.lowercase(Locale.ROOT)
+                val previous = folded.put(key, prefix)
                 require(previous == null || previous == prefix) { "case-colliding plugin path: $path" }
+                if (end < parts.lastIndex) {
+                    require(key !in foldedFiles) { "plugin path collides with file: $path" }
+                    foldedDirs += key
+                } else {
+                    require(key !in foldedDirs) { "plugin path collides with directory: $path" }
+                    foldedFiles += key
+                }
             }
             val sha = item.getString("sha256")
             require(hex.matches(sha)) { "invalid file SHA-256" }

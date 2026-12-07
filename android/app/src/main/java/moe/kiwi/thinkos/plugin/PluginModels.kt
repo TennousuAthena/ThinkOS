@@ -46,6 +46,7 @@ internal class NativeLua(private val bridge: (String, Array<Any?>, Int) -> Any?)
     private external fun resume(handle: Long, id: Int, args: Array<Any?>): Step
     private external fun bind(handle: Long)
     private external fun cancel(handle: Long, id: Int)
+    private external fun compact(handle: Long)
     private external fun memory(handle: Long): Long
     private external fun destroy(handle: Long)
     @Suppress("unused")
@@ -57,10 +58,11 @@ internal class NativeLua(private val bridge: (String, Array<Any?>, Int) -> Any?)
         if (step.failed) throw LuaFailure(step, name)
     }
     fun bindEntries() = bind(handle)
-    fun dispatch(name: String, args: Array<Any?> = emptyArray()): Step = start(handle, "dispatch", arrayOf(name, *args), null, null)
+    fun dispatch(name: String, args: Array<Any?> = emptyArray()): Step = start(handle, "dispatch", if (args.isEmpty()) arrayOf<Any?>(name) else arrayOf(name, *args), null, null)
     fun timer(id: Int, repeating: Boolean): Step = start(handle, "timer", arrayOf(id.toLong(), repeating), null, null)
     fun resume(id: Int, args: Array<Any?>): Step = resume(handle, id, args)
     fun cancel(id: Int) { if (handle != 0L) cancel(handle, id) }
+    fun compact() { if (handle != 0L) compact(handle) }
     fun bytes(): Long = if (handle == 0L) 0 else memory(handle)
     fun close() { if (handle != 0L) { destroy(handle); handle = 0 } }
 }

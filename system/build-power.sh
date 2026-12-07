@@ -25,6 +25,7 @@ BIN=$(echo "$SDK/ndk/$NDK_VERSION"/toolchains/llvm/prebuilt/*/bin)
 
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/thinkos-power.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
+cp module-target.sh "$STAGE/"
 cp -R "$MODULE/META-INF" "$MODULE/module.prop" "$MODULE/customize.sh" "$MODULE/post-fs-data.sh" "$STAGE/"
 mkdir "$STAGE/bin"
 "$BIN/armv7a-linux-androideabi27-clang" -Wall -Wextra -Werror -Os -fPIE -pie -Wl,--gc-sections -Wl,-z,relro,-z,now \

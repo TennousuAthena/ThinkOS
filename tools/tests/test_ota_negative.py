@@ -5,6 +5,7 @@ import copy
 import io
 import json
 from pathlib import Path
+import shutil
 import sys
 import unittest
 from unittest.mock import patch
@@ -19,10 +20,22 @@ from ota5_origin import _materials
 
 
 class SemanticNegativeTest(unittest.TestCase):
+    _normal_dir = None
+    _normal_result = None
+
     @classmethod
     def setUpClass(cls):
         # Reuse only the real disposable builder, not its test class inheritance.
         real_fixtures.OtaLanTest.setUpClass()
+        if cls._normal_dir is None or not cls._normal_dir.is_dir():
+            seed = real_fixtures.OtaLanTest('runTest'); seed.setUp()
+            try:
+                seed.catalog['release']['modules'] = []; seed.seal()
+                dest = real_fixtures.OtaLanTest.material_root / 'negative-normal-lan'
+                cls._normal_result = seed.execute(seed.args(output=dest))
+                cls._normal_dir = dest
+            finally:
+                seed.tearDown(); seed.doCleanups()
 
     @classmethod
     def tearDownClass(cls):
@@ -30,9 +43,9 @@ class SemanticNegativeTest(unittest.TestCase):
 
     def setUp(self):
         self.fixture=real_fixtures.OtaLanTest('runTest');self.fixture.setUp()
-        self.fixture.catalog['release']['modules']=[];self.fixture.seal()
         self.normal_args=self.fixture.args(output=self.fixture.work/'normal-lan')
-        self.normal=self.fixture.execute(self.normal_args)
+        shutil.copytree(self._normal_dir, self.normal_args.output)
+        self.normal=copy.deepcopy(self._normal_result)
         self.result_file=self.fixture.work/'normal-result.json'
         self.result_file.write_bytes(common.json_bytes(self.normal))
         self.source=json.loads((self.normal_args.output/'beta.json').read_bytes())

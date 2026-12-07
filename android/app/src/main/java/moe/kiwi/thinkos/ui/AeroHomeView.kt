@@ -64,9 +64,12 @@ internal class AeroHomeView(
     private val buttons = mutableListOf<TextView>()
     private var menu: LinearLayout? = null
     private var dark = true
+    private var colorsApplied = false
+    private var chromeApplied = false
     private var active = false
     private var minute = -1L
     private var night = 0f
+    private var nightApplied = Float.NaN
     private var owner = ""
     private var driftX = 0
     private var driftY = 0
@@ -149,6 +152,7 @@ internal class AeroHomeView(
             it.bringToFront()
         }
         start.bringToFront()
+        colorsApplied = false
         colors(if (dark) Palette.DARK else Palette.LIGHT)
         active(active)
         requestLayout()
@@ -290,6 +294,8 @@ internal class AeroHomeView(
     }
 
     fun night(amount: Float) {
+        if (nightApplied == amount) return
+        nightApplied = amount
         night = amount
         windows.forEach {
             it.body.night(amount)
@@ -308,20 +314,21 @@ internal class AeroHomeView(
     override fun onTick(wall: Long) = showTime(wall)
 
     private fun showTime(wall: Long) {
-        if (wall / 60_000 != minute) {
-            minute = wall / 60_000
+        val nextMinute = wall / 60_000
+        if (nextMinute != minute) {
+            minute = nextMinute
             val zone = moe.kiwi.thinkos.tz.Zones.home()
-            tray.text =
+            val formatted =
                 ZoneFormat.format("@time", wall, zone) +
                     "\n" +
                     ZoneFormat.format("@date", wall, zone)
+            if (tray.text.toString() != formatted) tray.text = formatted
         }
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if (isVisible) {
-            minute = -1
             showTime(WallClock.now())
             ClockTicker.add(this)
         } else {
@@ -352,7 +359,10 @@ internal class AeroHomeView(
     }
 
     fun colors(value: Palette) {
-        dark = Color.red(value.bg) < 128
+        val nextDark = Color.red(value.bg) < 128
+        if (colorsApplied && dark == nextDark) return
+        colorsApplied = true
+        dark = nextDark
         wallpaper.dark = dark
         val body =
             if (dark)
@@ -380,55 +390,71 @@ internal class AeroHomeView(
             it.view.night(night)
             it.body.colors(body)
         }
-        taskbar.background =
-            GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(0xd977a2c4.toInt(), 0xe52d5578.toInt(), 0xef102f50.toInt()),
-                )
-                .apply { setStroke(dp(1).coerceAtLeast(1), 0x99d4edff.toInt()) }
-        start.background =
-            object : android.graphics.drawable.Drawable() {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-                override fun draw(c: Canvas) {
-                    val cx = bounds.exactCenterX()
-                    val cy = bounds.exactCenterY()
-                    val r = minOf(bounds.width(), bounds.height()) * .43f
-                    paint.shader =
-                        RadialGradient(
-                            cx - r * .25f,
-                            cy - r * .35f,
-                            r * 1.5f,
-                            intArrayOf(0xffc6f5ff.toInt(), 0xff1586c6.toInt(), 0xff06416f.toInt()),
-                            null,
-                            Shader.TileMode.CLAMP,
-                        )
-                    c.drawCircle(cx, cy, r, paint)
-                    paint.shader = null
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = dp(1).coerceAtLeast(1).toFloat()
-                    paint.color = 0xffd9f4ff.toInt()
-                    c.drawCircle(cx, cy, r, paint)
-                    paint.style = Paint.Style.FILL
-                }
-
-                override fun setAlpha(a: Int) {}
-
-                override fun setColorFilter(f: android.graphics.ColorFilter?) {}
-
-                @Suppress("DEPRECATION")
-                override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-            }
-        buttons.forEach {
-            it.background =
+        if (!chromeApplied) {
+            chromeApplied = true
+            taskbar.background =
                 GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(0x669ed0f6, 0x22213e59),
+                        intArrayOf(0xd977a2c4.toInt(), 0xe52d5578.toInt(), 0xef102f50.toInt()),
                     )
-                    .apply {
-                        cornerRadius = dp(3).toFloat()
-                        setStroke(dp(1).coerceAtLeast(1), 0x77e2f3ff)
+                    .apply { setStroke(dp(1).coerceAtLeast(1), 0x99d4edff.toInt()) }
+            start.background =
+                object : android.graphics.drawable.Drawable() {
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    private var cachedW = -1
+                    private var cachedH = -1
+                    private var cachedShader: RadialGradient? = null
+
+                    override fun draw(c: Canvas) {
+                        val w = bounds.width()
+                        val h = bounds.height()
+                        if (w <= 0 || h <= 0) return
+                        val cx = bounds.exactCenterX()
+                        val cy = bounds.exactCenterY()
+                        val r = minOf(w, h) * .43f
+                        if (cachedShader == null || cachedW != w || cachedH != h) {
+                            cachedW = w
+                            cachedH = h
+                            cachedShader =
+                                RadialGradient(
+                                    cx - r * .25f,
+                                    cy - r * .35f,
+                                    r * 1.5f,
+                                    intArrayOf(0xffc6f5ff.toInt(), 0xff1586c6.toInt(), 0xff06416f.toInt()),
+                                    null,
+                                    Shader.TileMode.CLAMP,
+                                )
+                        }
+                        paint.shader = cachedShader
+                        c.drawCircle(cx, cy, r, paint)
+                        paint.shader = null
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = dp(1).coerceAtLeast(1).toFloat()
+                        paint.color = 0xffd9f4ff.toInt()
+                        c.drawCircle(cx, cy, r, paint)
+                        paint.style = Paint.Style.FILL
                     }
+
+                    override fun setAlpha(a: Int) {}
+
+                    override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+
+                    @Suppress("DEPRECATION")
+                    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+                }
+        }
+        buttons.forEach {
+            if (it.background == null) {
+                it.background =
+                    GradientDrawable(
+                            GradientDrawable.Orientation.TOP_BOTTOM,
+                            intArrayOf(0x669ed0f6, 0x22213e59),
+                        )
+                        .apply {
+                            cornerRadius = dp(3).toFloat()
+                            setStroke(dp(1).coerceAtLeast(1), 0x77e2f3ff)
+                        }
+            }
         }
     }
 
@@ -441,10 +467,11 @@ internal class AeroHomeView(
         val gap = dp(14)
         val bar = dp(52)
         val top = dp(68)
-        boxes.clear()
         fun box(v: View, x: Int, y: Int, cw: Int, ch: Int) {
             val l = if (layoutDirection == LAYOUT_DIRECTION_RTL) w - x - cw else x
-            boxes[v] = android.graphics.Rect(l, y, l + cw, y + ch)
+            val rect = boxes[v]
+            if (rect != null) rect.set(l, y, l + cw, y + ch)
+            else boxes[v] = android.graphics.Rect(l, y, l + cw, y + ch)
             v.measure(exact(cw), exact(ch))
         }
         box(wallpaper, 0, 0, w, h)
@@ -487,6 +514,7 @@ internal class AeroHomeView(
             val mh = dp(48) * (windows.size + 1) + dp(14)
             box(it, dp(8), h - bar - mh, minOf(dp(300), w - dp(16)), mh)
         }
+        if (boxes.size > childCount) boxes.keys.retainAll((0 until childCount).map(::getChildAt).toSet())
         setMeasuredDimension(w, h)
     }
 
@@ -502,6 +530,10 @@ internal class AeroHomeView(
 /** The blue ribbons are original vector artwork, cached in the view's display list. */
 internal fun prepareAeroWallpaper(width: Int, height: Int, palette: Palette) {
     AeroWallpapers.request(AeroWallpapers.Style(width, height, Color.red(palette.bg) < 128))
+}
+
+internal fun clearIdleAeroWallpaper() {
+    AeroWallpapers.clearIfIdle()
 }
 
 private class AeroWallpaper(context: Context) : View(context) {
@@ -555,6 +587,13 @@ private object AeroWallpapers {
 
     fun bitmap(style: Style): Bitmap? = cached?.takeIf { it.first == style }?.second
 
+    fun clearIfIdle() {
+        if (views.isEmpty()) {
+            cached = null
+            wanted = null
+        }
+    }
+
     fun request(style: Style) {
         if (style.width <= 0 || style.height <= 0) return
         wanted = style.takeIf { it.width.toLong() * it.height <= MAX_BITMAP_BYTES / 4 }
@@ -562,19 +601,23 @@ private object AeroWallpapers {
         if (pending || cached != null || wanted == null) return
         pending = true
         AeroRaster.worker.execute {
-            val bitmap = Bitmap.createBitmap(style.width, style.height, Bitmap.Config.ARGB_8888).apply {
-                density = Bitmap.DENSITY_NONE
+            val rendered = try {
+                Bitmap.createBitmap(style.width, style.height, Bitmap.Config.ARGB_8888).apply {
+                    density = Bitmap.DENSITY_NONE
+                    draw(Canvas(this), style)
+                    prepareToDraw()
+                }
+            } catch (_: Throwable) {
+                null
             }
-            draw(Canvas(bitmap), style)
-            bitmap.prepareToDraw()
             AeroRaster.main.post {
                 pending = false
                 val current = wanted
-                if (current == style) {
-                    cached = style to bitmap
+                if (rendered != null && current == style) {
+                    cached = style to rendered
                     if (moe.kiwi.thinkos.BuildConfig.DEBUG) android.util.Log.i("ThinkOS", "Aero wallpaper cached: " + android.os.SystemClock.uptimeMillis())
                     views.keys.forEach(View::invalidate)
-                } else if (current != null) request(current)
+                } else if (rendered != null && current != null) request(current)
             }
         }
     }
@@ -629,11 +672,19 @@ private class AeroWindow(context: Context, title: String, private val body: Comp
     ViewGroup(context) {
     private var dark = true
     private var night = 0f
+    private var nightApplied = Float.NaN
     private var titleFill = 0xffbcd6e9.toInt()
     private var staticBitmap: Bitmap? = null
     private var staticDirty = true
     private var revision = 0L
     private var rasterPending = false
+    private var rasterScheduled = false
+    private val rasterStarter = Runnable {
+        rasterScheduled = false
+        if (isAttachedToWindow && width > 0 && height > 0 && (staticDirty || staticBitmap == null)) {
+            requestRaster(Chrome(width, height, resources.displayMetrics.density, dark, night, titleFill))
+        }
+    }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val caption =
         TextView(context).apply {
@@ -664,15 +715,25 @@ private class AeroWindow(context: Context, title: String, private val body: Comp
     fun staticChanged() {
         staticDirty = true
         revision++
+        if (isAttachedToWindow && width > 0 && height > 0) scheduleRaster()
         invalidate()
     }
 
+    private fun scheduleRaster() {
+        if (rasterScheduled || rasterPending) return
+        rasterScheduled = true
+        post(rasterStarter)
+    }
+
     fun dark(value: Boolean) {
+        if (dark == value) return
         dark = value
         staticChanged()
     }
 
     fun night(value: Float) {
+        if (nightApplied == value) return
+        nightApplied = value
         night = value
         titleFill =
             TileColor.nightSafe(Palette.mix(0xffbcd6e9.toInt(), 0xff11171f.toInt(), value), value)
@@ -780,55 +841,70 @@ private class AeroWindow(context: Context, title: String, private val body: Comp
         val version = revision
         val labels = texts()
         AeroRaster.worker.execute {
-            val bitmap =
-                Bitmap.createBitmap(style.width, style.height, Bitmap.Config.ARGB_8888).apply {
-                    density = Bitmap.DENSITY_NONE
+            val rendered = try {
+                val bitmap =
+                    Bitmap.createBitmap(style.width, style.height, Bitmap.Config.ARGB_8888).apply {
+                        density = Bitmap.DENSITY_NONE
+                    }
+                val target = Canvas(bitmap)
+                drawChrome(target, style)
+                for (t in labels) {
+                    val builder =
+                        android.text.StaticLayout.Builder.obtain(
+                                t.value,
+                                0,
+                                t.value.length,
+                                t.paint,
+                                t.width.coerceAtLeast(1),
+                            )
+                            .setAlignment(t.align)
+                            .setIncludePad(t.includePad)
+                            .setMaxLines(t.lines)
+                            .setTextDirection(
+                                if (t.rtl) android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL
+                                else android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR
+                            )
+                            .setLineSpacing(t.spacing, t.multiplier)
+                            .setBreakStrategy(t.breaks)
+                            .setHyphenationFrequency(t.hyphenation)
+                    t.ellipsize?.let {
+                        builder.setEllipsize(it).setEllipsizedWidth(t.width.coerceAtLeast(1))
+                    }
+                    target.save()
+                    target.clipRect(t.bounds)
+                    target.translate(t.x.toFloat(), t.y.toFloat())
+                    builder.build().draw(target)
+                    target.restore()
                 }
-            val target = Canvas(bitmap)
-            drawChrome(target, style)
-            for (t in labels) {
-                val builder =
-                    android.text.StaticLayout.Builder.obtain(
-                            t.value,
-                            0,
-                            t.value.length,
-                            t.paint,
-                            t.width.coerceAtLeast(1),
-                        )
-                        .setAlignment(t.align)
-                        .setIncludePad(t.includePad)
-                        .setMaxLines(t.lines)
-                        .setTextDirection(
-                            if (t.rtl) android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL
-                            else android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR
-                        )
-                        .setLineSpacing(t.spacing, t.multiplier)
-                        .setBreakStrategy(t.breaks)
-                        .setHyphenationFrequency(t.hyphenation)
-                t.ellipsize?.let {
-                    builder.setEllipsize(it).setEllipsizedWidth(t.width.coerceAtLeast(1))
-                }
-                target.save()
-                target.clipRect(t.bounds)
-                target.translate(t.x.toFloat(), t.y.toFloat())
-                builder.build().draw(target)
-                target.restore()
+                bitmap.prepareToDraw()
+                bitmap
+            } catch (_: Throwable) {
+                null
             }
-            bitmap.prepareToDraw()
             AeroRaster.main.post {
                 rasterPending = false
                 if (
+                    rendered != null &&
                     isAttachedToWindow &&
                         version == revision &&
                         width == style.width &&
                         height == style.height
                 ) {
-                    staticBitmap = bitmap
+                    staticBitmap = rendered
                     staticDirty = false
+                    body.desktopTextCached = true
+                } else if (rendered != null && isAttachedToWindow && width > 0 && height > 0 && (staticDirty || staticBitmap == null)) {
+                    scheduleRaster()
                 }
                 if (isAttachedToWindow) invalidate()
             }
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(rasterStarter)
+        rasterScheduled = false
+        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -848,7 +924,6 @@ private class AeroWindow(context: Context, title: String, private val body: Comp
             return
         }
         canvas.drawBitmap(bitmap, 0f, 0f, bitmapPaint)
-        body.desktopTextCached = true
         drawChild(canvas, body, drawingTime)
     }
 
@@ -869,6 +944,10 @@ private class AeroWindow(context: Context, title: String, private val body: Comp
     override fun onLayout(c: Boolean, l: Int, t: Int, r: Int, b: Int) {
         caption.layout(dp(6), dp(1), width - dp(6), dp(33))
         body.layout(dp(16), dp(44), width - dp(16), height - dp(14))
+        // Pre-rasterize even while warm (INVISIBLE) so Frame 1 of swiping into Aero draws cached bitmaps.
+        if (isAttachedToWindow && width > 0 && height > 0 && (staticDirty || staticBitmap == null)) {
+            scheduleRaster()
+        }
     }
 }
 
@@ -909,7 +988,23 @@ private class AeroTextView(context: Context) : TextView(context) {
     private var displayed: Key? = null
     private var bitmap: Bitmap? = null
     private var pending = false
+    private var scheduled = false
+    private var lastLocale: java.util.Locale? = null
+    private var localeTag = ""
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val rasterStarter = Runnable {
+        scheduled = false
+        requestRasterIfNeeded()
+    }
+
+    private fun currentLocaleTag(): String {
+        val current = java.util.Locale.getDefault()
+        if (current !== lastLocale) {
+            lastLocale = current
+            localeTag = current.toLanguageTag()
+        }
+        return localeTag
+    }
 
     private fun key() =
         Key(
@@ -920,8 +1015,21 @@ private class AeroTextView(context: Context) : TextView(context) {
             typeface,
             gravity,
             layoutDirection,
-            resources.configuration.locales.toLanguageTags(),
+            currentLocaleTag(),
         )
+
+    private fun scheduleRaster() {
+        if (scheduled || pending || !isAttachedToWindow || width <= 0 || height <= 0 || text.isEmpty()) return
+        scheduled = true
+        post(rasterStarter)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        lastLocale = null
+        displayed = null
+        scheduleRaster()
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w,h,oldw,oldh)
@@ -929,8 +1037,24 @@ private class AeroTextView(context: Context) : TextView(context) {
         displayed = null
     }
 
-    override fun onDraw(canvas: Canvas) {
-        if (width <= 0 || height <= 0 || text.isEmpty()) return
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        scheduleRaster()
+    }
+
+    override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
+        super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        if (isAttachedToWindow && width > 0 && height > 0) scheduleRaster()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(rasterStarter)
+        scheduled = false
+        super.onDetachedFromWindow()
+    }
+
+    private fun requestRasterIfNeeded() {
+        if (!isAttachedToWindow || width <= 0 || height <= 0 || text.isEmpty()) return
         val next = key()
         val source = layout
         if (next != displayed && !pending && source != null) {
@@ -948,44 +1072,56 @@ private class AeroTextView(context: Context) : TextView(context) {
             val breaks = breakStrategy
             val hyphenation = hyphenationFrequency
             AeroRaster.worker.execute {
-                val image =
-                    Bitmap.createBitmap(next.width, next.height, Bitmap.Config.ALPHA_8).apply {
-                        density = Bitmap.DENSITY_NONE
-                    }
-                val target = Canvas(image)
-                target.translate(x.toFloat(), y.toFloat())
-                val builder =
-                    android.text.StaticLayout.Builder.obtain(
-                            next.text,
-                            0,
-                            next.text.length,
-                            paint,
-                            textWidth,
-                        )
-                        .setAlignment(alignment)
-                        .setIncludePad(pad)
-                        .setMaxLines(lines)
-                        .setLineSpacing(spacing, multiplier)
-                        .setBreakStrategy(breaks)
-                        .setHyphenationFrequency(hyphenation)
-                        .setTextDirection(
-                            if (next.direction == LAYOUT_DIRECTION_RTL)
-                                android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL
-                            else android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR
-                        )
-                truncate?.let { builder.setEllipsize(it).setEllipsizedWidth(textWidth) }
-                builder.build().draw(target)
-                image.prepareToDraw()
+                val rendered = try {
+                    val image =
+                        Bitmap.createBitmap(next.width, next.height, Bitmap.Config.ALPHA_8).apply {
+                            density = Bitmap.DENSITY_NONE
+                        }
+                    val target = Canvas(image)
+                    target.translate(x.toFloat(), y.toFloat())
+                    val builder =
+                        android.text.StaticLayout.Builder.obtain(
+                                next.text,
+                                0,
+                                next.text.length,
+                                paint,
+                                textWidth,
+                            )
+                            .setAlignment(alignment)
+                            .setIncludePad(pad)
+                            .setMaxLines(lines)
+                            .setLineSpacing(spacing, multiplier)
+                            .setBreakStrategy(breaks)
+                            .setHyphenationFrequency(hyphenation)
+                            .setTextDirection(
+                                if (next.direction == LAYOUT_DIRECTION_RTL)
+                                    android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL
+                                else android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR
+                            )
+                    truncate?.let { builder.setEllipsize(it).setEllipsizedWidth(textWidth) }
+                    builder.build().draw(target)
+                    image.prepareToDraw()
+                    image
+                } catch (_: Throwable) {
+                    null
+                }
                 AeroRaster.main.post {
                     pending = false
-                    if (isAttachedToWindow && key() == next) {
-                        bitmap = image
+                    if (rendered != null && isAttachedToWindow && key() == next) {
+                        bitmap = rendered
                         displayed = next
+                    } else if (rendered != null && isAttachedToWindow && width > 0 && height > 0 && text.isNotEmpty()) {
+                        scheduleRaster()
                     }
                     if (isAttachedToWindow) invalidate()
                 }
             }
         }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0 || text.isEmpty()) return
+        requestRasterIfNeeded()
         val cached = bitmap
         if (cached == null) super.onDraw(canvas)
         else {

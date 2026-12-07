@@ -42,6 +42,9 @@ internal class ImageLoader(context: Context, private val owner: (String) -> Imag
     private val appIcons = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
+    fun trimMemory() {
+        appIcons.evictAll()
+    }
     fun grant(id: String) = owner(id)
 
     fun load(id: String, src: String, width: Int, height: Int, result: (Result<LoadedImage>) -> Unit): Future<*> {
@@ -186,8 +189,10 @@ internal class ImageLoader(context: Context, private val owner: (String) -> Imag
             if (resized !== bitmap) bitmap.recycle()
             bitmap = resized
         }
-        val orientation = runCatching { ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
-            ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }.getOrDefault(1)
+        val orientation = if (bounds.outMimeType == "image/png") ExifInterface.ORIENTATION_NORMAL else runCatching {
+            ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(1)
         val matrix = Matrix().apply {
             when (orientation) {
                 2 -> setScale(-1f, 1f)

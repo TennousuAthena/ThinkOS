@@ -34,6 +34,7 @@ import moe.kiwi.thinkos.settings.SettingDependency
 import moe.kiwi.thinkos.settings.SettingsDescriber
 import moe.kiwi.thinkos.anim.Motion
 import moe.kiwi.thinkos.ui.Palette
+import moe.kiwi.thinkos.ui.PageTypefaces
 import moe.kiwi.thinkos.ui.Glyphs
 import moe.kiwi.thinkos.ui.readableButtons
 import org.json.JSONArray
@@ -56,9 +57,11 @@ internal interface FormHost {
 internal class FormView(context: Context, private val host: FormHost) : FrameLayout(context) {
     private val dp = resources.displayMetrics.density
     private var palette = Palette.DARK
+    private var colorsApplied = false
+    private var navRipplePalette: Palette? = null
     private val title = TextView(context).apply {
         textSize = TextScale.TITLE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = PageTypefaces.medium
     }
     private val done = TextView(context).apply {
         textSize = TextScale.BODY; gravity = Gravity.CENTER; minWidth = (48 * dp).toInt(); minHeight = (48 * dp).toInt()
@@ -95,7 +98,7 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
     private val setupTitle = TextView(context).apply {
         textSize = TextScale.TITLE; gravity = Gravity.CENTER; includeFontPadding = false
         maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = PageTypefaces.medium
     }
     private val setupBack = TextView(context).apply {
         textSize = TextScale.TITLE; gravity = Gravity.CENTER; includeFontPadding = false
@@ -208,12 +211,13 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
         navigation = value
         val items = value?.optJSONArray("items")
         val descriptors = (0 until minOf(items?.length() ?: 0, 32)).mapNotNull { items?.optJSONObject(it) }
-            .filter { it.optString("id").matches(Regex("[a-z][a-z0-9_-]{0,63}")) && it.optString("label").isNotBlank() }
+            .filter { NAV_ID_REGEX.matches(it.optString("id")) && it.optString("label").isNotBlank() }
             .distinctBy { it.optString("id") }
         val signature = descriptors.joinToString { it.toString() }
         val icons = descriptors.isNotEmpty() && descriptors.all { Glyphs.has(it.optString("icon")) }
         if (signature != navigationSignature) {
             navigationSignature = signature
+            navRipplePalette = null
             navigationList.removeAllViews(); navigationRows.clear()
             for (item in descriptors) {
                 val id = item.getString("id")
@@ -234,11 +238,15 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
     }
 
     private fun navigationColors() {
+        val updateRipple = navRipplePalette != palette
+        if (updateRipple) navRipplePalette = palette
+        val currentId = navigation?.optString("current")
         for ((id, row) in navigationRows) {
-            row.isSelected = id == navigation?.optString("current")
-            row.setTextColor(if (row.isSelected) palette.accentText else palette.primary)
-            row.compoundDrawablesRelative[0]?.setTint(if (row.isSelected) palette.accentText else palette.secondary)
-            row.foreground = rippleFor(palette)
+            val selected = id == currentId
+            row.isSelected = selected
+            row.setTextColor(if (selected) palette.accentText else palette.primary)
+            row.compoundDrawablesRelative[0]?.setTint(if (selected) palette.accentText else palette.secondary)
+            if (updateRipple) row.foreground = rippleFor(palette)
         }
     }
 
@@ -288,6 +296,8 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
     private fun findField(key: String): JSONObject? = (0 until currentFields.length()).map(currentFields::getJSONObject).firstOrNull { it.optString("key") == key }
 
     fun colors(value: Palette) {
+        if (colorsApplied && palette == value) return
+        colorsApplied = true
         palette = value
         title.setTextColor(value.primary)
         done.setTextColor(value.accentText)
@@ -506,9 +516,9 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
         }
         private val value = TextView(context).apply { textSize = TextScale.CAPTION; includeFontPadding = false; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
         private val chevron = TextView(context).apply { textSize = TextScale.BODY; includeFontPadding = false }
-        private val toggle = ToggleView(context)
+        private var toggle: ToggleView? = null
         private val main = LinearLayout(context).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = (56 * dp).toInt() }
-        private val extra = LinearLayout(context).apply { orientation = VERTICAL; visibility = GONE }
+        private var extra: LinearLayout? = null
         private val error = TextView(context).apply {
             textSize = TextScale.CAPTION; includeFontPadding = false; visibility = GONE
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
@@ -516,14 +526,58 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
         }
         private var errorMessage = ""
         private var previewing = false
-        private val slider = SliderView(context)
-        private val minus = stepButton("−")
-        private val plus = stepButton("+")
-        private val sliderRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = GONE
-            addView(minus, LayoutParams((48 * dp).toInt(), (48 * dp).toInt()))
-            addView(slider, LayoutParams(0, (48 * dp).toInt(), 1f))
-            addView(plus, LayoutParams((48 * dp).toInt(), (48 * dp).toInt()))
+        private var slider: SliderView? = null
+        private var minus: TextView? = null
+        private var plus: TextView? = null
+        private var sliderRow: LinearLayout? = null
+        private var rowPalette: Palette? = null
+        private var boundIconName = ""
+        private var boundIconColor = 0
+
+        private fun ensureToggle(): ToggleView = toggle ?: ToggleView(context).also { t ->
+            t.palette = palette
+            toggle = t
+            main.addView(t, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = (12 * dp).toInt() })
+        }
+
+        private fun ensureExtra(): LinearLayout = extra ?: LinearLayout(context).apply {
+            orientation = VERTICAL; visibility = GONE
+        }.also { box ->
+            extra = box
+            val errorIndex = indexOfChild(error)
+            addView(box, errorIndex, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        private fun ensureSliderRow(): LinearLayout = sliderRow ?: run {
+            val s = SliderView(context).apply {
+                palette = this@FormView.palette
+                onPreview = { v ->
+                    // Lock value's minimum width while dragging so text updates do not re-layout the whole form.
+                    val valueView = this@FieldRow.value
+                    if (valueView.width > valueView.minWidth) valueView.minWidth = valueView.width
+                    val nextText = numberDisplay(v)
+                    if (valueView.text.toString() != nextText) valueView.text = nextText
+                    field.optString("preview").takeIf(String::isNotEmpty)?.let { kind ->
+                        previewing = true
+                        host.preview(field.optString("scope"), field.optString("key"), kind, v)
+                    }
+                }
+                onCommit = { v -> host.emit("form.change", listOf(field.optString("key"), SettingField.canonical(v))) }
+                onCancel = { cancelPreview(); this@FieldRow.value.text = field.optString("display") }
+            }
+            val m = stepButton("−").apply { setTextColor(palette.accentText); setOnClickListener { nudge(-1) } }
+            val p = stepButton("+").apply { setTextColor(palette.accentText); setOnClickListener { nudge(1) } }
+            slider = s; minus = m; plus = p
+            LinearLayout(context).apply {
+                orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = GONE
+                addView(m, LayoutParams((48 * dp).toInt(), (48 * dp).toInt()))
+                addView(s, LayoutParams(0, (48 * dp).toInt(), 1f))
+                addView(p, LayoutParams((48 * dp).toInt(), (48 * dp).toInt()))
+            }.also { row ->
+                sliderRow = row
+                val insertAt = indexOfChild(main) + 1
+                addView(row, insertAt, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
         }
 
         init {
@@ -533,10 +587,7 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
             main.addView(labels, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             main.addView(value, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = (12 * dp).toInt() })
             main.addView(chevron, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = (8 * dp).toInt() })
-            main.addView(toggle, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = (12 * dp).toInt() })
             addView(main, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(sliderRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(extra, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(error, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = (8 * dp).toInt() })
             main.setOnClickListener { activate() }
             main.accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -549,17 +600,6 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
                     }
                 }
             }
-            slider.onPreview = { v ->
-                value.text = numberDisplay(v)
-                field.optString("preview").takeIf(String::isNotEmpty)?.let { kind ->
-                    previewing = true
-                    host.preview(field.optString("scope"), field.optString("key"), kind, v)
-                }
-            }
-            slider.onCommit = { v -> host.emit("form.change", listOf(field.optString("key"), SettingField.canonical(v))) }
-            slider.onCancel = { cancelPreview(); value.text = field.optString("display") }
-            minus.setOnClickListener { nudge(-1) }
-            plus.setOnClickListener { nudge(1) }
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -576,10 +616,11 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
         }
 
         private fun nudge(direction: Int) {
+            val s = slider ?: return
             val step = field.optDouble("step", 1.0).takeIf { it > 0 } ?: 1.0
-            val next = slider.snap(slider.value + direction * step)
-            if (next != slider.value) {
-                slider.value = next
+            val next = s.snap(s.value + direction * step)
+            if (next != s.value) {
+                s.value = next
                 value.text = numberDisplay(next)
                 host.emit("form.change", listOf(field.optString("key"), SettingField.canonical(next)))
             }
@@ -588,7 +629,7 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
         private fun activate() {
             val key = field.optString("key")
             when (field.optString("type")) {
-                "bool" -> host.emit("form.change", listOf(key, !toggle.checked))
+                "bool" -> host.emit("form.change", listOf(key, !(toggle?.checked ?: field.optBoolean("value"))))
                 "text" -> editText(field)
                 "time" -> openTimeEditor(field)
                 "link" -> {
@@ -621,48 +662,64 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
         fun bind(next: JSONObject, previousGroup: String?) {
             if (field.optString("key") != next.optString("key") || field.optString("scope") != next.optString("scope") ||
                 field.optString("preview") != next.optString("preview")) cancelInput()
-            else if (!slider.isTracking) cancelPreview()
+            else if (slider?.isTracking != true) cancelPreview()
             field = next
             val type = next.optString("type")
             val groupText = next.optString("group").takeIf { it.isNotEmpty() }
             group.visibility = if (groupText != null && groupText != previousGroup) VISIBLE else GONE
-            group.text = groupText.orEmpty()
-            label.text = next.optString("label")
-            setCategoryIcon(label, if (type == "link") next.optString("icon") else "", palette.secondary)
+            if (group.text.toString() != groupText.orEmpty()) group.text = groupText.orEmpty()
+            val labelText = next.optString("label")
+            if (label.text.toString() != labelText) label.text = labelText
+            val iconName = if (type == "link") next.optString("icon") else ""
+            if (iconName != boundIconName || palette.secondary != boundIconColor) {
+                boundIconName = iconName
+                boundIconColor = palette.secondary
+                setCategoryIcon(label, iconName, palette.secondary)
+            }
             val helpText = listOf(next.optString("help"), if (type == "bool" && next.optBoolean("value")) next.optString("warn") else "")
                 .filter(String::isNotEmpty).joinToString("\n")
             val warningOnly = next.optString("help").isEmpty() && type == "bool"
             help.maxLines = if (warningOnly) 1 else Int.MAX_VALUE
             help.ellipsize = if (warningOnly) TextUtils.TruncateAt.END else null
-            help.text = helpText
+            if (help.text.toString() != helpText) help.text = helpText
             help.visibility = if (helpText.isEmpty()) GONE else VISIBLE
             val verticalPadding = if (helpText.isEmpty()) 0 else (8 * dp).toInt()
-            labels.setPadding(0, verticalPadding, 0, verticalPadding)
+            if (labels.paddingTop != verticalPadding || labels.paddingBottom != verticalPadding) {
+                labels.setPadding(0, verticalPadding, 0, verticalPadding)
+            }
             val display = next.optString("display")
             val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
-            chevron.text = if (rtl) "‹" else "›"
-            toggle.visibility = if (type == "bool") VISIBLE else GONE
+            val arrow = if (rtl) "‹" else "›"
+            if (chevron.text.toString() != arrow) chevron.text = arrow
             chevron.visibility = if (type == "link") VISIBLE else GONE
             value.visibility = if (type == "bool") GONE else VISIBLE
-            value.text = if (type == "number" && slider.isTracking) numberDisplay(slider.value) else display
+            val nextValueText = if (type == "number" && slider?.isTracking == true) numberDisplay(slider!!.value) else display
+            if (value.text.toString() != nextValueText) value.text = nextValueText
             if (type == "bool") {
+                val t = ensureToggle()
+                t.visibility = VISIBLE
                 val checked = next.optBoolean("value")
-                val changed = toggle.checked != checked
-                toggle.set(checked, animate = isLaidOut)
+                val changed = t.checked != checked
+                t.set(checked, animate = isLaidOut)
                 if (changed) main.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+            } else {
+                toggle?.visibility = GONE
             }
             if (type == "number" && next.optJSONArray("presets") == null && expanded == next.optString("key")) {
-                sliderRow.visibility = VISIBLE
-                slider.minimum = next.optDouble("min"); slider.maximum = next.optDouble("max")
-                slider.step = next.optDouble("step", 1.0)
-                slider.value = (next.opt("value") as? Number)?.toDouble() ?: slider.minimum
+                val row = ensureSliderRow()
+                row.visibility = VISIBLE
+                val s = slider!!
+                s.minimum = next.optDouble("min"); s.maximum = next.optDouble("max")
+                s.step = next.optDouble("step", 1.0)
+                s.value = (next.opt("value") as? Number)?.toDouble() ?: s.minimum
             } else {
                 cancelInput()
-                sliderRow.visibility = GONE
+                sliderRow?.visibility = GONE
+                if (value.minWidth != 0) value.minWidth = 0
             }
             showError(next.optString("error"))
             renderOptions()
-            colors()
+            colors(refreshOptions = false)
             main.contentDescription = listOf(label.text.toString(), helpText, display).filter(String::isNotEmpty).joinToString(", ")
         }
 
@@ -714,18 +771,25 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
             host.preview(field.optString("scope"), field.optString("key"), field.optString("preview"), null)
         }
 
-        fun cancelInput() { slider.cancelGesture(); cancelPreview() }
+        fun cancelInput() { slider?.cancelGesture(); cancelPreview() }
 
         private fun renderOptions() {
-            extra.removeAllViews()
             val key = field.optString("key")
             val type = field.optString("type")
             val choices = if (type == "number") field.optJSONArray("presets") else field.optJSONArray("choices")
-            val open = expanded == key && type in setOf("choice", "number") && choices != null
-            extra.visibility = if (open) VISIBLE else GONE
-            if (!open) return
+            val open = expanded == key && (type == "choice" || type == "number") && choices != null
+            if (!open) {
+                extra?.let { box ->
+                    if (box.childCount > 0) box.removeAllViews()
+                    box.visibility = GONE
+                }
+                return
+            }
+            val box = ensureExtra()
+            box.removeAllViews()
+            box.visibility = VISIBLE
             val selected = field.opt("value")
-            for (i in 0 until choices.length()) {
+            for (i in 0 until choices!!.length()) {
                 val choice = choices.optJSONObject(i) ?: continue
                 val choiceValue = choice.opt("value")?.takeIf { if (type == "number") it is Number else it is String } ?: continue
                 val checked = selected != null && SettingDependency.equal(choiceValue, selected)
@@ -744,25 +808,32 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
                         host.emit("form.change", listOf(key, choiceValue))
                     }
                 }
-                extra.addView(option, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (48 * dp).toInt()))
+                box.addView(option, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (48 * dp).toInt()))
             }
         }
 
-        fun colors() {
+        fun colors(refreshOptions: Boolean = true) {
+            if (rowPalette == palette) return
+            rowPalette = palette
             group.setTextColor(palette.secondary)
             label.setTextColor(palette.primary)
+            boundIconColor = palette.secondary
             label.compoundDrawablesRelative[0]?.setTint(palette.secondary)
             help.setTextColor(palette.secondary)
             value.setTextColor(palette.secondary)
             chevron.setTextColor(palette.secondary)
             error.setTextColor(palette.warnText)
-            toggle.palette = palette
-            slider.palette = palette
-            minus.setTextColor(palette.accentText)
-            plus.setTextColor(palette.accentText)
+            toggle?.palette = palette
+            slider?.palette = palette
+            minus?.setTextColor(palette.accentText)
+            plus?.setTextColor(palette.accentText)
             main.foreground = rippleFor(palette)
-            renderOptions()
+            if (refreshOptions && extra?.visibility == VISIBLE) renderOptions()
         }
+    }
+
+    private companion object {
+        val NAV_ID_REGEX = Regex("[a-z][a-z0-9_-]{0,63}")
     }
 }
 

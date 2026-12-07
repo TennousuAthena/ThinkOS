@@ -23,7 +23,7 @@ import moe.kiwi.thinkos.R
 
 /** Native legal notices remain available when no plugin can run. No network or WebView. */
 internal class LegalDialog(activity: Activity, private val palette: Palette, private val interaction: () -> Unit) :
-    Dialog(activity, if (palette == Palette.LIGHT) android.R.style.Theme_Material_Light_NoActionBar else android.R.style.Theme_Material_NoActionBar) {
+    Dialog(activity, fullscreenDialogTheme(palette)) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val documents = listOf(
         "LICENSE-GPL-3.0.md" to R.string.legal_gpl,
@@ -48,13 +48,7 @@ internal class LegalDialog(activity: Activity, private val palette: Palette, pri
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window?.apply {
-            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        }
+        configureImmersiveFullscreen()
         root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(palette.bg)

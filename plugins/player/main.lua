@@ -140,18 +140,29 @@ local function render()
   end
   local sourceNotice = variant == "online" and
     (onlineNotice or (not online.source(tos.config.music_source_url) and tos.i18n.t("online.configure")) or "") or ""
-  tos.state.set(tos.json.encode({browseKey = variant .. ":" .. sourceGeneration .. ":" .. (onlineSearchResults and query or ""),
-    featureArt = first and featured.art or "", navigation = {tos.i18n.t("nav.discover"), tos.i18n.t("group.library"), tos.i18n.t("online.search")},
+  -- Publish browse chrome and track list in a single atomic state update to avoid a coalescing wait between two sets.
+  lastCurrent = playingRow()
+  tos.state.set(tos.json.encode({
+    browseKey = variant .. ":" .. sourceGeneration .. ":" .. (onlineSearchResults and query or ""),
+    featureArt = first and featured.art or "",
+    navigation = {tos.i18n.t("nav.discover"), tos.i18n.t("group.library"), tos.i18n.t("online.search")},
     navIndex = onlineSearchResults and variant == "online" and 3 or variant == "online" and 1 or 2,
-    categories = categories, featureHeading = first and ((featuredPlaying and "♫  " or "▶  ") .. first.title) or "",
+    categories = categories,
+    featureHeading = first and ((featuredPlaying and "♫  " or "▶  ") .. first.title) or "",
     featureDetail = first and (first.subtitle .. "  " .. first.trailing) or "",
     section = variant ~= "online" and emptyNotice(variant)
       or onlineSearchResults and query or #rows > 0 and tos.i18n.t("nav.featured") or "",
-    featureNotice = first and sourceNotice or "", sourceNotice = not first and sourceNotice or ""}))
-  -- The footer is where the player's own words go: why a list is empty, why playback failed. The list itself is chosen by the tabs.
-  lastCurrent = playingRow()
-  tos.state.set(tos.json.encode({items = rows, playNotice = notices.play or "", heading = tos.i18n.t("variant." .. variant),
-    footer = notices.play or emptyNotice(variant), count = tostring(#rows), tabs = tabLabels(), tab = variantIndex(), current = lastCurrent}))
+    featureNotice = first and sourceNotice or "",
+    sourceNotice = not first and sourceNotice or "",
+    items = rows,
+    playNotice = notices.play or "",
+    heading = tos.i18n.t("variant." .. variant),
+    footer = notices.play or emptyNotice(variant),
+    count = tostring(#rows),
+    tabs = tabLabels(),
+    tab = variantIndex(),
+    current = lastCurrent,
+  }))
 end
 
 -- The home card: what is playing, and how much the stack should want to show it (published for the OS; see 20-weather-handoff).

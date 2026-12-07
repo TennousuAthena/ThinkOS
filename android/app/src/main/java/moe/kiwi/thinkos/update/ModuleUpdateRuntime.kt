@@ -132,7 +132,7 @@ internal class ModuleUpdateRuntime private constructor(private val context: Cont
     suspend fun verifyApk(catalog: UpdateCatalog, file: File,
                           additionalFeatures: Set<String> = emptySet()): UpdatePackageVerifier.Verified {
         if (catalog.document.release.code != BuildConfig.VERSION_CODE) return verifier.verify(catalog, file)
-        require(eligibility(catalog, UpdateIo.run { installedDevice() }, additionalFeatures) == null)
+        require(eligibility(catalog, UpdateIo.run { UpdateDevice.installed(context) }, additionalFeatures) == null)
         val local = verifier.inspectInstalled(installedFile())
         require(local.identity == identity(catalog))
         return UpdatePackageVerifier.Verified(local.file, catalog.digest, local.identity.sha256,
@@ -337,12 +337,11 @@ internal class ModuleUpdateRuntime private constructor(private val context: Cont
                     return
                 }
                 require(!status.transaction && status.id == pending.previous_root_id)
+                val catalog = pendingCatalog() ?: return
                 if (pending.feature != null) {
                     // Reauthenticate before restoring only this final-confirmed
                     // feature. No RAM plan, mutable trust file or orphan artifact
                     // can enter this branch. A failed flush must precede BEGIN.
-                    val keys = UpdateKeys.load(context).getOrThrow()
-                    val catalog = UpdateIo.run { records.catalog(keys) }
                     require(catalog.document.release.modules.any { it.id == FeatureScope.MODULE && it.policy == "feature" } &&
                         pending.selected.any { it.id == FeatureScope.MODULE })
                     if (!enableFeature(pending.feature!!)) {
@@ -449,8 +448,7 @@ internal class ModuleUpdateRuntime private constructor(private val context: Cont
             pending = change(pending) { it.copy(operation = "") }
         }
         if (pending.operation.isNotEmpty()) return
-        val keys = UpdateKeys.load(context).getOrNull() ?: return
-        val catalog = UpdateIo.run { records.catalog(keys) }
+        val catalog = pendingCatalog() ?: return
         mutable.value = mutable.value.copy(metadataDigest = catalog.digest,
             sizes = catalog.document.release.modules.associate { it.id to it.size })
         if (pending.staged.size == pending.selected.size && executing(pending.to) &&
@@ -618,11 +616,15 @@ internal class ModuleUpdateRuntime private constructor(private val context: Cont
         }
     }
     private fun installedFile() = File(context.packageManager.getApplicationInfo(context.packageName, 0).sourceDir)
-    @Suppress("DEPRECATION")
-    private fun installedDevice(): UpdateCatalog.Device {
-        val info = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
-        return UpdateCatalog.Device(android.os.Build.DEVICE, android.os.Build.VERSION.SDK_INT, info.versionCode,
-            UpdateCatalog.sha256(info.signatures!!.single().toByteArray()))
+    private suspend fun pendingCatalog(): UpdateCatalog? {
+        val keys = UpdateKeys.load(context).getOrNull() ?: return null
+        return UpdateIo.run {
+            records.catalog(keys).also { catalog ->
+                require(catalog.incompatible(UpdateDevice.installed(context)) == null) {
+                    "Pending module update targets a different device or signer"
+                }
+            }
+        }
     }
     private fun executing(expected: UpdateApkIdentity) = BuildConfig.VERSION_CODE == expected.code && BuildConfig.VERSION_NAME == expected.version &&
         runCatching { UpdateInstallContext.running(context).matches(expected) }.getOrDefault(false)

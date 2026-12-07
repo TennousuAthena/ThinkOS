@@ -33,6 +33,12 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
     // Immutable decoded pixels only: no Views, requests or disk leases survive page removal.
     private val posters = LinkedHashMap<String, Poster>(4, .75f, true)
     private var posterBytes = 0
+
+    /** Release off-screen cached poster bitmaps on sleep or memory pressure without disrupting visible views. */
+    fun trimMemory() {
+        posters.clear()
+        posterBytes = 0
+    }
     private fun remember(key: String, grant: ImageOwner, photo: Photo, width: Int, height: Int, bitmap: Bitmap) {
         posters.remove(key)?.let { posterBytes -= it.bitmap.allocationByteCount }
         // Mutable library files are refreshed asynchronously when their retained page resumes.
@@ -44,8 +50,10 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
             posterBytes -= posters.remove(posters.keys.first())!!.bitmap.allocationByteCount
         }
     }
-    fun create(context: Context, pluginId: String, definition: JSONObject): RenderComponent? =
-        if (definition.optString("type") in setOf("image", "carousel")) Picture(context, pluginId, definition) else null
+    fun create(context: Context, pluginId: String, definition: JSONObject): RenderComponent? {
+        val type = definition.optString("type")
+        return if (type == "image" || type == "carousel") Picture(context, pluginId, definition) else null
+    }
 
     private inner class Picture(private val context: Context, private val owner: String, private val definition: JSONObject) : RenderComponent {
         private val handler = Handler(Looper.getMainLooper())
@@ -97,6 +105,7 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
         private var revealNext = false
         private var reduced = false
         private var animateScale = 1f
+        private var paused = true
         private fun label(size: Float, accessible: Boolean = true) = TextView(context).apply {
             setTextColor(Color.WHITE); textSize = size; includeFontPadding = false
             setShadowLayer(2f * resources.displayMetrics.density, 0f, 1f, 0x99000000.toInt())
@@ -106,7 +115,7 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
             if (!accessible) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         private val captionView = label(TextScale.BODY, false).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = PageTypefaces.medium
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         }
         private val creditView = label(TextScale.CAPTION)
@@ -135,7 +144,7 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
             override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); reconcile() }
             override fun onVisibilityAggregated(isVisible: Boolean) {
                 super.onVisibilityAggregated(isVisible)
-                if (isVisible) reconcile()
+                if (isVisible && (shown == null || this@Picture.foreground)) reconcile()
             }
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                 super.onSizeChanged(w, h, oldw, oldh)
@@ -204,9 +213,10 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
             if (value && retained && running()) resume()
         }
         override fun tick(monotonic: Long, attention: Attention) {
-            val scale = Settings.Global.getFloat(root.context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f).coerceAtLeast(0f)
+            val animatorsOn = android.animation.ValueAnimator.areAnimatorsEnabled()
+            val scale = sharedAnimatorScale(root.context, monotonic, !animatorsOn != reduced)
             val waking = this.attention == Attention.ASLEEP && attention != Attention.ASLEEP
-            val disabled = scale == 0f || !android.animation.ValueAnimator.areAnimatorsEnabled()
+            val disabled = scale == 0f || !animatorsOn
             val changed = scale != animateScale || reduced != disabled
             this.attention = attention; animateScale = scale; reduced = disabled
             if (attention == Attention.ASLEEP) { pause(); cancelRequest() }
@@ -232,10 +242,11 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
         private fun reconcile() {
             if (!drawable()) { stop(); return }
             if (!readable()) { pause(); cancelRequest(); return }
-            if (!foreground) pause()
+            if (!foreground && !paused) pause()
             if (shown == null && pending == null) sequence.selected()?.let(::load)
         }
         private fun resume() {
+            paused = false
             handler.removeCallbacks(finish)
             discardBrowse(true); cleanRetired()
             showCaption()
@@ -302,7 +313,7 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
                     layer.view.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f).setDuration(ms).setInterpolator(Motion.EASE).start()
                     handler.postDelayed(finish, scaled(ms))
                 }
-                if (running()) { startPan(layer); schedule(layer) }
+                if (running()) { paused = false; startPan(layer); schedule(layer) }
             }
             val poster = posters[key]?.takeIf {
                 it.grant === grant && it.src == photo.src && it.width == root.width && it.height == root.height
@@ -539,12 +550,14 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
         }
         /** Losing selection pauses work; the on-screen frame belongs to the exit transition. */
         private fun pause() {
+            paused = true
             if (shown != null) cancelRequest()
             cancelSettling(); stopPan(); handler.removeCallbacksAndMessages(null)
             layers.forEach { it.view.animate().cancel() }
             captionView.animate().cancel()
         }
         private fun stop() {
+            paused = true
             cancelRequest(); cancelSettling(); stopPan(); handler.removeCallbacksAndMessages(null)
             browse = null
             layers.toList().forEach(::removeLayer); placeholders.toList().forEach(::removePlaceholder)
@@ -559,5 +572,22 @@ internal class ImageComponents(private val loader: ImageLoader, private val auth
             root.removeView(layer.view); layer.asset.close()
         }
         private fun removePlaceholder(view: FrameLayout) { placeholders.remove(view); root.removeView(view) }
+    }
+
+    companion object {
+        private var lastScaleCheckMs = Long.MIN_VALUE
+        private var cachedAnimatorScale = 1f
+
+        private fun sharedAnimatorScale(context: Context, monotonic: Long, force: Boolean): Float {
+            if (force || lastScaleCheckMs == Long.MIN_VALUE || monotonic - lastScaleCheckMs >= 1_000L || monotonic < lastScaleCheckMs) {
+                lastScaleCheckMs = monotonic
+                cachedAnimatorScale = Settings.Global.getFloat(
+                    context.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                ).coerceAtLeast(0f)
+            }
+            return cachedAnimatorScale
+        }
     }
 }

@@ -35,9 +35,11 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+#include "shared_wfd.h"
 
 #ifdef __ANDROID__
 #include <android/log.h>
+#include <sys/system_properties.h>
 #endif
 
 #define VERSION "1"
@@ -71,6 +73,7 @@ static struct {
     char name[MAX_NAME + 1];
 } sink;
 
+static const char *shared_directory;
 static volatile sig_atomic_t stop_requested;
 static int wpa_timeout_ms = WPA_TIMEOUT_MS;
 
@@ -99,7 +102,7 @@ static void say(int level, const char *fmt, ...)
 /* ---- wpa_supplicant 控制接口（UNIX 数据报） -------------------------------------------------------------------- */
 
 /* 发一条命令，读一条回复。返回回复长度；-1 = 连不上（wpa_supplicant 不在），-2 = 没有回复。 */
-static int wpa_cmd(const char *cmd, char *reply, size_t size)
+int wpa_cmd(const char *cmd, char *reply, size_t size)
 {
     struct sockaddr_un local, dest;
     char dir[sizeof(local.sun_path)];
@@ -136,7 +139,7 @@ static int wpa_cmd(const char *cmd, char *reply, size_t size)
     memset(&dest, 0, sizeof(dest));
     dest.sun_family = AF_UNIX;
     snprintf(dest.sun_path, sizeof(dest.sun_path), "%s", cfg.wpa_socket);
-    if (connect(fd, (struct sockaddr *) &dest, sizeof(dest)) < 0 || send(fd, cmd, strlen(cmd), 0) < 0) {
+    if (connect(fd, (struct sockaddr *) &dest, sizeof(dest)) < 0 || !shared_wfd_same_endpoint() || send(fd, cmd, strlen(cmd), 0) < 0) {
         unlink(local.sun_path);
         close(fd);
         return -1;
@@ -158,13 +161,13 @@ static int wpa_cmd(const char *cmd, char *reply, size_t size)
     return n;
 }
 
-static int wpa_ok(const char *cmd)
+int wpa_ok(const char *cmd)
 {
     char reply[128];
     int n = wpa_cmd(cmd, reply, sizeof(reply));
     if (n < 0)
         return n;
-    return strncmp(reply, "OK", 2) == 0 ? 0 : -3;
+    return n == 2 && !strcmp(reply, "OK") ? 0 : -3;
 }
 
 /* WFD 设备信息子元素 0：长度 0006 | 0011 = 主 Sink、会话可用 | 控制端口 | 最大吞吐 50 Mbps */
@@ -180,6 +183,14 @@ static int apply_sink(void)
     int rc;
 
     wfd_hex(hex, sizeof(hex));
+    if (shared_directory) {
+        rc = shared_wfd_apply(hex, sink.name);
+        if (rc == -4) {
+            sink.on = 0;
+            (void)shared_wfd_restore();
+        }
+        return rc;
+    }
     if ((rc = wpa_ok("SET wifi_display 1")) < 0)
         return rc;
     snprintf(cmd, sizeof(cmd), "WFD_SUBELEM_SET 0 %s", hex);
@@ -193,11 +204,13 @@ static int apply_sink(void)
     return wpa_ok(cmd);
 }
 
-static void revoke_sink(void)
+static int revoke_sink(void)
 {
+    if (shared_directory) return shared_wfd_restore();
     wpa_ok("P2P_EXT_LISTEN");
     wpa_ok("SET wifi_display 0");
     wpa_ok("P2P_GROUP_REMOVE *");
+    return 0;
 }
 
 /* 元素还在吗？不在（wpa_supplicant 重启过）就重新设置。 */
@@ -208,6 +221,7 @@ static void keep_sink(void)
 
     if (!sink.on)
         return;
+    if (shared_directory) { (void)apply_sink(); return; }
     wfd_hex(hex, sizeof(hex));
     n = wpa_cmd("WFD_SUBELEM_GET 0", reply, sizeof(reply));
     if (n >= 0 && strcasecmp(reply, hex) == 0 && wpa_cmd("GET wifi_display", reply, sizeof(reply)) >= 0 && strcmp(reply, "1") == 0)
@@ -277,7 +291,7 @@ static int allowed(unsigned uid)
 /* ---- 请求 -------------------------------------------------------------------------------------------------------- */
 
 /* 设备名：1..32 字节，只收可见 ASCII 与 UTF-8 的高位字节；不收引号、反斜杠、反引号、美元符 */
-static int valid_name(const char *name)
+int valid_name(const char *name)
 {
     size_t i, len = strlen(name);
     if (len < 1 || len > MAX_NAME)
@@ -343,16 +357,15 @@ static void handle(int fd, char *line)
         say(LOG_I, "sink on: control port %d, name \"%s\"", sink.port, sink.name);
         answer(fd, "OK");
     } else if (strcmp(line, "SINK_OFF") == 0) {
-        if (sink.on)
-            say(LOG_I, "sink off");
         sink.on = 0;
-        revoke_sink();
-        answer(fd, "OK");
+        int rc = revoke_sink();
+        if (rc) answer(fd, "ERR %s", wpa_error(rc)); else answer(fd, "OK");
     } else if (strcmp(line, "STATUS") == 0) {
         char reply[128];
         int n = wpa_cmd("WFD_SUBELEM_GET 0", reply, sizeof(reply));
+        int up = n >= 0 && (size_t)n == strlen(reply) && valid_wfd_element(reply);
         answer(fd, "OK sink=%s port=%d wpa=%s wfd=%s name=%s", sink.on ? "on" : "off", sink.port,
-               n >= 0 ? "up" : "down", n >= 0 && reply[0] ? reply : "-", sink.name);
+               up ? "up" : "down", up && reply[0] ? reply : "-", sink.name);
     } else {
         answer(fd, "ERR unknown");
     }
@@ -455,7 +468,7 @@ static void on_signal(int sig)
 static int usage(const char *me)
 {
     fprintf(stderr,
-            "usage: %s [--listen @name|path] [--wpa-socket path] [--wpa-uid n|-1] [--packages-list file] [--package name]\n"
+            "usage: %s [--listen @name|path] [--wpa-socket path] [--wpa-uid n|-1] [--packages-list file] [--package name] [--shared-state private-dir]\n"
             "          [--allow-uid n] [--listen-period ms] [--listen-interval ms] [--check seconds]\n", me);
     return 2;
 }
@@ -473,6 +486,7 @@ int main(int argc, char **argv)
             return usage(argv[0]);
         if (!strcmp(a, "--listen")) cfg.listen_name = v;
         else if (!strcmp(a, "--wpa-socket")) cfg.wpa_socket = v;
+        else if (!strcmp(a, "--shared-state")) shared_directory = v;
         else if (!strcmp(a, "--wpa-uid")) cfg.wpa_uid = atoi(v);
         else if (!strcmp(a, "--packages-list")) cfg.packages_list = v;
         else if (!strcmp(a, "--package")) cfg.package = v;
@@ -491,12 +505,21 @@ int main(int argc, char **argv)
     sigaction(SIGINT, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
 
+#ifdef __ANDROID__
+    /* Direct maintenance launches use the same shared-OEM policy. A temporary
+     * probe can pass its own private --shared-state directory. */
+    char primary[PROP_VALUE_MAX] = {0};
+    if (__system_property_get("ro.product.cpu.abi", primary) <= 0) return 2;
+    if (!strcmp(primary, "arm64-v8a") && !shared_directory) return usage(argv[0]);
+#endif
+    if (shared_directory && shared_wfd_open(shared_directory, cfg.wpa_socket)) return 2;
     fd = listen_socket();
     if (fd < 0) {
         say(LOG_W, "cannot listen on %s: %s", cfg.listen_name, strerror(errno));
         return 1;
     }
     say(LOG_I, "wfdd " VERSION " listening on %s, wpa %s", cfg.listen_name, cfg.wpa_socket);
+    if (shared_wfd_pending()) (void)shared_wfd_restore();
 
     while (!stop_requested) {
         struct pollfd p = { fd, POLLIN, 0 };
@@ -510,16 +533,17 @@ int main(int argc, char **argv)
             }
         }
         now = time(NULL);
-        if (sink.on && now - last_check >= cfg.check_seconds) {
+        if ((sink.on || shared_wfd_pending()) && now - last_check >= cfg.check_seconds) {
             last_check = now;
-            keep_sink();
+            if (sink.on) keep_sink(); else (void)shared_wfd_restore();
         }
     }
-    if (sink.on) {
+    if (sink.on || shared_wfd_pending()) {
         wpa_timeout_ms = WPA_SHUTDOWN_TIMEOUT_MS;
-        revoke_sink();
-        say(LOG_I, "stopped: sink revoked");
+        int rc = revoke_sink();
+        say(rc ? LOG_W : LOG_I, rc ? "stopped: restoration pending" : "stopped: sink revoked");
     }
+    shared_wfd_close();
     close(fd);
     if (cfg.listen_name[0] != '@')
         unlink(cfg.listen_name);

@@ -8,6 +8,27 @@ import subprocess
 import time
 
 
+def clock_ticks(elf_id, auxv):
+    """Decode AT_CLKTCK using the ELF class of the process that opened /proc/self/auxv."""
+    formats = {1: '<II', 2: '<QQ'}
+    if len(elf_id) != 6 or elf_id[:4] != b'\x7fELF' or elf_id[5] != 1 or elf_id[4] not in formats:
+        raise ValueError('Unsupported Android cat ELF identification')
+    fmt = formats[elf_id[4]]
+    if not auxv or len(auxv) > 4096 or len(auxv) % struct.calcsize(fmt):
+        raise ValueError('Invalid kernel auxiliary vector')
+    tick_hz = None
+    for tag, value in struct.iter_unpack(fmt, auxv):
+        if tag == 0:
+            if value == 0 and tick_hz is not None:
+                return tick_hz
+            break
+        if tag == 17:
+            if tick_hz is not None or not 1 <= value <= 10000:
+                raise ValueError('Invalid kernel clock tick rate')
+            tick_hz = value
+    raise ValueError('Incomplete kernel auxiliary vector')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', default='HUA0BWUT')
@@ -19,12 +40,10 @@ def main():
     if args.pid <= 0 or args.seconds <= 0:
         parser.error('PID and seconds must be positive')
     base = ['adb', '-s', args.serial]
-    # Linux AT_CLKTCK=17; this target is a little-endian 32-bit Android device.
-    auxv = subprocess.check_output(base + ['exec-out', 'cat', '/proc/self/auxv'], timeout=10)
-    values = dict(struct.iter_unpack('<II', auxv))
-    tick_hz = values[17]
-    if not 1 <= tick_hz <= 10000:
-        raise RuntimeError('Invalid kernel clock tick rate')
+    cat = '/system/bin/cat'
+    elf_id = subprocess.check_output(base + ['exec-out', 'head', '-c', '6', cat], timeout=10)
+    auxv = subprocess.check_output(base + ['exec-out', cat, '/proc/self/auxv'], timeout=10)
+    tick_hz = clock_ticks(elf_id, auxv)
 
     def sample():
         lines = subprocess.check_output(base + ['shell', 'cat', f'/proc/{args.pid}/stat', '/proc/uptime'], text=True, timeout=10).splitlines()

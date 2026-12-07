@@ -47,7 +47,7 @@ def local_api(replies):
             self.send_header('Content-Length', str(len(raw))); self.end_headers(); self.wfile.write(raw)
         def log_message(self, *_): pass
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+    thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True); thread.start()
     def transport(url, headers, remaining):
         # Only tests map the fixed logical GitHub endpoint to this owned server.
         parsed = urlsplit(discovery.api_url(url))

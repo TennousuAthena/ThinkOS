@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build only. Requires the exact reviewed Bluetooth APK outside this repository.
+# Host-only check or build. The original Bluetooth APK stays outside the repository.
 set -euo pipefail
 cd "$(dirname "$0")"
 export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 17)}"

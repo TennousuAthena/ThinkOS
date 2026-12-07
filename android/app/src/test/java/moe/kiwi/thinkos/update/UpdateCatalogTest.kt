@@ -47,6 +47,36 @@ class UpdateCatalogTest {
         }
     }
 
+    @Test fun sparrowCatalogIdentityRequiresTheQualifiedBuildAndBothArmAbis() {
+        val build = "SPARROWPRC_USRD_S00147_1809060125_Q_"
+        val abis = listOf("arm64-v8a", "armeabi-v7a", "armeabi")
+        fun target(device: String = "msm8953_64", board: String = "msm8953", incremental: String = build,
+                   sdk: Int = 27, supportedAbis: List<String> = abis) =
+            UpdateDevice.catalogName(device, board, incremental, sdk, supportedAbis)
+        assertEquals("sparrowprc", target())
+        assertEquals("starfire", target(device = "starfire", incremental = "ccc9c75b83", supportedAbis = listOf("armeabi-v7a")))
+        assertNull(target(device = "sparrowprc"))
+        assertNull(target(board = "another"))
+        assertNull(target(incremental = "OTHER_FIRMWARE"))
+        assertNull(target(sdk = 28))
+        assertNull(target(supportedAbis = listOf("arm64-v8a")))
+        assertNull(target(supportedAbis = listOf("armeabi-v7a", "armeabi")))
+        assertNull(target(supportedAbis = listOf("armeabi-v7a", "arm64-v8a")))
+
+        val sparrow = fixture.device.copy(name = target())
+        fun signedFor(vararg names: String) = fixture.verified(fixture.catalog().apply {
+            getJSONObject("release").put("device", JSONArray(names.toList()))
+        })
+        assertEquals(UpdateCatalog.Ineligible.DEVICE, fixture.verified().ineligible(sparrow))
+        assertEquals(UpdateCatalog.Ineligible.DEVICE, signedFor("msm8953_64").ineligible(sparrow))
+        assertEquals(UpdateCatalog.Ineligible.DEVICE, signedFor("sparrowprc").ineligible(fixture.device))
+        assertEquals(UpdateCatalog.Ineligible.DEVICE, signedFor("sparrowprc").ineligible(sparrow.copy(name = null)))
+        val both = signedFor("starfire", "sparrowprc")
+        assertNull(both.ineligible(sparrow))
+        assertNull(both.ineligible(fixture.device))
+        assertEquals(UpdateCatalog.Ineligible.SIGNER, both.ineligible(sparrow.copy(versionCode = both.document.release.code, signer = "b".repeat(64))))
+    }
+
     @Test fun expiredMetadataWarnsOnlyAndFutureRuntimeApiDoesNotPreventUpdatingTheRuntime() {
         val catalog = fixture.verified(fixture.catalog().apply { getJSONObject("release").put("api", 10) })
         assertFalse(catalog.stale(null)); assertFalse(catalog.stale(199)); assertTrue(catalog.stale(200)); assertTrue(catalog.stale(201))

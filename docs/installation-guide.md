@@ -1,5 +1,7 @@
 # 安装 ThinkOS（所有者操作）
 
+Sparrow 原厂系统使用独立的 [Sparrow 安装与模块验收流程](sparrowprc.md)。下文的固件、分区和金镜像步骤仅适用于 CD-18781Y。
+
 适用 Lenovo ThinkSmart View CD-18781Y（starfire），Android 8.1/API 27、32 位 ARM。先阅读本页并保存恢复材料，再操作设备。刷机、清空数据、重启、持久安装 Magisk 模块由所有者执行；`provision.py` 默认只读取本地材料并输出计划。
 
 本页和脚本没有完成任何实机刷机验收。正式签名材料、发布包与系统模块必须先完成 [所有者发布流程](../tools/OWNER-RELEASE.md) 的审核。当前开发机的 debug 包和开发证书不能当成正式发行包，也不能仅按文件名 `app-release.apk` 判断签名。

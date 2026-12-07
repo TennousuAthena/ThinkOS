@@ -3,8 +3,11 @@ package moe.kiwi.thinkos.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Paint
-import android.graphics.Typeface
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.text.TextUtils
 import android.view.MotionEvent
@@ -38,6 +41,38 @@ internal object DeviceComponents {
     fun onFill(fill: Int): Int = if (TileColor.contrast(fill, Color.WHITE) >= TileColor.contrast(fill, Color.BLACK)) Color.WHITE else Color.BLACK
 }
 
+/** Flat capsule backdrop for panel text actions; keeps the full 48 dp touch target without altering TextView padding. */
+internal class PanelPillDrawable(private val dp: Float) : Drawable() {
+    var palette = Palette.DARK
+        set(value) { if (field != value) { field = value; invalidateSelf() } }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    private var pressed = false
+
+    override fun isStateful(): Boolean = true
+    override fun onStateChange(state: IntArray): Boolean {
+        val next = android.R.attr.state_pressed in state
+        if (next == pressed) return false
+        pressed = next
+        invalidateSelf()
+        return true
+    }
+    override fun getPadding(padding: Rect): Boolean = false
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        val insetY = ((b.height() - 38 * dp) / 2f).coerceAtLeast(0f)
+        rect.set(b.left.toFloat(), b.top + insetY, b.right.toFloat(), b.bottom - insetY)
+        val radius = rect.height() / 2f
+        paint.color = if (pressed) PanelStyle.pressedControlSurface(palette) else PanelStyle.controlSurface(palette)
+        canvas.drawRoundRect(rect, radius, radius, paint)
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter; invalidateSelf() }
+    @Deprecated("Required by Drawable on API 27")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
 private class ToggleComponent(context: Context, private val definition: JSONObject) : RenderComponent {
     private val button = ToggleView(context)
     private val icon = Binding.compile(definition.optString("icon"))
@@ -56,48 +91,80 @@ private class ToggleComponent(context: Context, private val definition: JSONObje
     override fun colors(value: Palette) { button.palette = value }
 }
 
-/** A round button with a glyph and a one-line name under it. */
+/** A flat rounded-rectangle control tile containing a glyph and a single-line label. */
 private class ToggleView(context: Context) : View(context) {
     var glyph = ""
         set(value) { if (field != value) { field = value; icon = Glyphs.drawable(context, value); invalidate() } }
     private var icon: Drawable? = null
     var text = ""
-        set(value) { if (field != value) { field = value; contentDescription = value; invalidate() } }
+        set(value) { if (field != value) { field = value; ellipsizedKey = -1; contentDescription = value; invalidate() } }
     var on = false
-        set(value) { if (field != value) { field = value; invalidate() } }
+        set(value) { if (field != value) { field = value; ellipsizedKey = -1; invalidate() } }
     var palette = Palette.DARK
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; invalidate() } }
     private val dp = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val cardRect = RectF()
+    private val labelPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         textSize = TextScale.CAPTION * resources.displayMetrics.scaledDensity
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = PageTypefaces.regular
     }
+    private var ellipsizedText = ""
+    private var ellipsizedKey = -1
 
     init { isClickable = true; isFocusable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
+    override fun drawableStateChanged() {
+        super.drawableStateChanged()
+        invalidate()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(resolveSize((72 * dp).toInt(), widthMeasureSpec), resolveSize((92 * dp).toInt(), heightMeasureSpec))
+        setMeasuredDimension(resolveSize((108 * dp).toInt(), widthMeasureSpec), resolveSize((68 * dp).toInt(), heightMeasureSpec))
     }
 
     override fun onDraw(canvas: Canvas) {
-        val diameter = min(56 * dp, min(width.toFloat(), height - 24 * dp))
+        if (width <= 0 || height <= 0) return
         val cx = width / 2f
-        val cy = 2 * dp + diameter / 2
-        val shrink = if (isPressed) .94f else 1f
-        fill.color = if (on) palette.accent else palette.divider
-        canvas.drawCircle(cx, cy, diameter / 2 * shrink, fill)
-        val glyphColor = if (on) DeviceComponents.onFill(palette.accent) else palette.primary
-        val half = diameter * .27f * shrink
+        val cy = height / 2f
+        val save = if (isPressed) canvas.save().also { canvas.scale(.96f, .96f, cx, cy) } else -1
+
+        val radius = min(PanelStyle.TILE_RADIUS_DP * dp, min(width, height) / 2f)
+        cardRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        fill.color = when {
+            on -> PanelStyle.activeFill(palette)
+            isPressed -> PanelStyle.pressedControlSurface(palette)
+            else -> PanelStyle.controlSurface(palette)
+        }
+        canvas.drawRoundRect(cardRect, radius, radius, fill)
+
+        val fg = if (on) PanelStyle.activeForeground(palette) else palette.primary
+        val labelColor = if (on) PanelStyle.activeForeground(palette) else PanelStyle.offLabel(palette)
+        labelPaint.typeface = if (on) PageTypefaces.medium else PageTypefaces.regular
+        labelPaint.color = labelColor
+
+        val iconSize = min(24 * dp, min(width * .34f, height * .40f))
+        val textHeight = labelPaint.descent() - labelPaint.ascent()
+        val gap = 6 * dp
+        val top = ((height - (iconSize + gap + textHeight)) / 2f).coerceAtLeast(4 * dp)
+        val iconHalf = iconSize / 2f
+        val iconCy = top + iconHalf
         icon?.let {
-            it.setTint(glyphColor)
-            it.setBounds((cx - half).roundToInt(), (cy - half).roundToInt(), (cx + half).roundToInt(), (cy + half).roundToInt())
+            it.setTint(fg)
+            it.setBounds((cx - iconHalf).roundToInt(), (iconCy - iconHalf).roundToInt(),
+                (cx + iconHalf).roundToInt(), (iconCy + iconHalf).roundToInt())
             it.draw(canvas)
         }
-        labelPaint.color = if (on) palette.primary else palette.secondary
-        val shown = TextUtils.ellipsize(text, android.text.TextPaint(labelPaint), width - 4 * dp, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(shown, cx, 2 * dp + diameter + 8 * dp - labelPaint.ascent(), labelPaint)
+
+        val avail = (width - 16 * dp).coerceAtLeast(0f)
+        val key = (avail.roundToInt() shl 1) or (if (on) 1 else 0)
+        if (ellipsizedKey != key) {
+            ellipsizedKey = key
+            ellipsizedText = TextUtils.ellipsize(text, labelPaint, avail, TextUtils.TruncateAt.END).toString()
+        }
+        canvas.drawText(ellipsizedText, cx, top + iconSize + gap - labelPaint.ascent(), labelPaint)
+        if (save != -1) canvas.restoreToCount(save)
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -122,14 +189,15 @@ private class SliderComponent(context: Context, private val level: String, level
 }
 
 /**
- * A glyph and a track. The accessible range carries the percentage. It writes the system level as the finger moves and picks up changes
- * made elsewhere (the volume keys, the settings page) while it is on screen.
+ * A flat rounded slider bar with a glyph and a 4 dp track (`Stroke.TRACK`). The accessible range carries the percentage.
+ * It writes the system level as the finger moves and picks up changes made elsewhere while it is on screen.
  */
 internal class LevelSlider(context: Context, private val brightness: Boolean, private val levels: DeviceLevels, private val allowed: () -> Boolean) : View(context) {
     var palette = Palette.DARK
         set(value) { field = value; invalidate() }
     private val dp = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val pillRect = RectF()
     private val brightnessIcon = Glyphs.drawable(context, "brightness")
     private val volumeIcon = Glyphs.drawable(context, "volume")
     private val mutedIcon = Glyphs.drawable(context, "volume-off")
@@ -156,8 +224,8 @@ internal class LevelSlider(context: Context, private val brightness: Boolean, pr
         val low = levels.minimumBrightness
         return low + fraction * (1f - low)
     }
-    private fun left() = 64 * dp
-    private fun right() = width - 20 * dp
+    private fun left() = (52 * dp).coerceAtMost(width * .35f)
+    private fun right() = (width - 22 * dp).coerceAtLeast(left() + 1f)
 
     fun reread() {
         val next = toFraction(if (brightness) levels.brightness else levels.volume)
@@ -173,21 +241,37 @@ internal class LevelSlider(context: Context, private val brightness: Boolean, pr
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         val cy = height / 2f
-        val size = 28 * dp
+        val surfaceColor = PanelStyle.controlSurface(palette)
+        val activeColor = PanelStyle.activeFill(palette)
+        val radius = min(PanelStyle.TILE_RADIUS_DP * dp, min(width, height) / 2f)
+        pillRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        paint.style = Paint.Style.FILL
+        paint.color = surfaceColor
+        canvas.drawRoundRect(pillRect, radius, radius, paint)
+
+        val size = min(24 * dp, height * .46f)
+        val iconLeft = 16 * dp
         (if (brightness) brightnessIcon else if (shown <= 0f) mutedIcon else volumeIcon)?.let {
-            it.setTint(palette.secondary)
-            it.setBounds((20 * dp).roundToInt(), (cy - size / 2).roundToInt(), (20 * dp + size).roundToInt(), (cy + size / 2).roundToInt())
+            it.setTint(if (dragging) activeColor else palette.primary)
+            it.setBounds(iconLeft.roundToInt(), (cy - size / 2).roundToInt(),
+                (iconLeft + size).roundToInt(), (cy + size / 2).roundToInt())
             it.draw(canvas)
         }
+        val trackLeft = left()
+        val trackRight = right()
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = Stroke.TRACK * dp
-        paint.color = palette.divider
-        canvas.drawLine(left(), cy, right(), cy, paint)
-        val x = left() + (right() - left()) * shown.coerceIn(0f, 1f)
-        paint.color = palette.accent
-        canvas.drawLine(left(), cy, x, cy, paint)
+        paint.color = PanelStyle.sliderRail(palette)
+        canvas.drawLine(trackLeft, cy, trackRight, cy, paint)
+        val x = trackLeft + (trackRight - trackLeft) * shown.coerceIn(0f, 1f)
+        paint.color = activeColor
+        canvas.drawLine(trackLeft, cy, x, cy, paint)
         paint.style = Paint.Style.FILL
+        paint.color = surfaceColor
+        canvas.drawCircle(x, cy, if (dragging) 13 * dp else 10 * dp, paint)
+        paint.color = activeColor
         canvas.drawCircle(x, cy, if (dragging) 11 * dp else 8 * dp, paint)
     }
 
@@ -202,9 +286,20 @@ internal class LevelSlider(context: Context, private val brightness: Boolean, pr
 
     private fun move(x: Float, final: Boolean) {
         shown = ((x - left()) / (right() - left())).coerceIn(0f, 1f)
-        // One system call per step of the finger rather than per touch event.
-        if (final || abs(shown - applied) >= .02f) {
-            if (allowed()) { if (brightness) levels.brightness = fromFraction(shown) else levels.volume = shown }
+        // Preview brightness during active drag and write settings once on release (avoids repeated settings/foreignPanel churn).
+        if (final) {
+            if (allowed()) {
+                if (brightness) {
+                    levels.previewBrightness(null)
+                    levels.brightness = fromFraction(shown)
+                } else levels.volume = shown
+            }
+            applied = shown
+        } else if (abs(shown - applied) >= .02f) {
+            if (allowed()) {
+                if (brightness) levels.previewBrightness(fromFraction(shown))
+                else levels.volume = shown
+            }
             applied = shown
         }
         invalidate()
@@ -218,7 +313,10 @@ internal class LevelSlider(context: Context, private val brightness: Boolean, pr
                 moe.kiwi.thinkos.perf.InputTrace.applied(moe.kiwi.thinkos.perf.InputTrace.SLIDER, event.x)
             }
             MotionEvent.ACTION_UP -> if (dragging) { move(event.x, true); dragging = false; reread() }
-            MotionEvent.ACTION_CANCEL -> { dragging = false; reread(); invalidate() }
+            MotionEvent.ACTION_CANCEL -> {
+                if (dragging && brightness && allowed()) levels.previewBrightness(null)
+                dragging = false; reread(); invalidate()
+            }
         }
         return true
     }

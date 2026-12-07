@@ -58,6 +58,7 @@
 #endif
 #ifdef __ANDROID__
 #include <android/log.h>
+#include <sys/system_properties.h>
 #endif
 
 #define VERSION "3"
@@ -112,6 +113,9 @@ static FILE *replay_fp;
 static int socket_fd = -1;
 static int manual_off_started;
 static int emergency_started;
+static int manual_only;
+static int android_shutdown;
+static int rail_armed;
 
 #include "backlight_lease.h"
 static struct dark_lease sleep_dark = { "/sys/class/leds/lcd-backlight/brightness", 0, 0 };
@@ -386,7 +390,8 @@ static void trip_sequence(void)
 static void run_command(const char *command, const char *fallback_path, const char *fallback_arg)
 {
     if (cfg.dry) {
-        say("dry-run: %s", command ? command : fallback_path);
+        if (!command && fallback_arg) say("dry-run: %s %s", fallback_path, fallback_arg);
+        else say("dry-run: %s", command ? command : fallback_path);
         return;
     }
     pid_t pid = fork();
@@ -533,6 +538,12 @@ static void manual_poweroff(void)
 {
     event("manual-poweroff");
     say("power off requested by the app");
+    if (android_shutdown) {
+        /* With stable external power, let Android init shut down its services
+         * and filesystems. No emergency remount or voltage assumption. */
+        run_command(cfg.poweroff_cmd, "/system/bin/reboot", "-p");
+        return;
+    }
     trip_sequence();
     do_poweroff();
 }
@@ -564,11 +575,15 @@ static void service_socket(void)
         }
         line[used] = 0;
         char *end = memchr(line, '\n', used);
-        if (!end) { close(fd); continue; }
+        if (!end || memchr(line, '\0', (size_t)(end - line))) { close(fd); continue; }
         *end = 0;
         if (!peer_allowed(fd)) reply(fd, "ERR denied\n");
         else if (!strcmp(line, "HELLO")) reply(fd, "OK thinkos-power " VERSION "\n");
-        else if (!strcmp(line, "STATUS")) reply(fd, "OK {\"protocol\":1,\"poweroff\":true}\n");
+        else if (!strcmp(line, "STATUS")) {
+            if (!android_shutdown) reply(fd, "OK {\"protocol\":1,\"poweroff\":true}\n");
+            else if (rail_armed) reply(fd, "OK {\"protocol\":1,\"poweroff\":true,\"automatic\":true}\n");
+            else reply(fd, "OK {\"protocol\":1,\"poweroff\":true,\"automatic\":false}\n");
+        }
         else if (!strcmp(line, "DARK_BEGIN") || !strcmp(line, "DARK_KEEP") || !strcmp(line, "DARK_END")) {
             int ok = 0;
             if (!cfg.dry && !cfg.replay && !emergency_started) {
@@ -590,6 +605,30 @@ static void service_socket(void)
 }
 
 /* ---- 两种主循环 ---- */
+
+static int run_manual(void)
+{
+    if (open_command_socket() || socket_fd < 0) return 3;
+    event("manual-only");
+    int64_t end = cfg.duration_s ? now_us() + (int64_t)cfg.duration_s * 1000000 : 0;
+    while (!stop_flag && !manual_off_started) {
+        int64_t now = now_us();
+        if (end && now >= end) break;
+        dark_expire(&sleep_dark, now);
+        int64_t deadline = sleep_dark.deadline;
+        if (end && (!deadline || end < deadline)) deadline = end;
+        /* A failed backlight restore may be retried, but must not busy-loop. */
+        int timeout = !deadline ? -1 : deadline <= now ? 1000 : (int)((deadline - now + 999) / 1000);
+        struct pollfd request = {socket_fd, POLLIN, 0};
+        int ready = poll(&request, 1, timeout);
+        if (ready < 0 && errno != EINTR) break;
+        if (ready > 0) service_socket();
+    }
+    dark_end(&sleep_dark);
+    if (cfg.socket_name[0] == '/') unlink(cfg.socket_name);
+    close(socket_fd);
+    return 0;
+}
 
 static int cmp_int(const void *a, const void *b)
 {
@@ -637,6 +676,7 @@ static int run_guard(void)
         qsort(samples, n, sizeof samples[0], cmp_int);
         int median = samples[n / 2];
         if (median >= cfg.trip_uv + cfg.margin_uv) {
+            rail_armed = 1;
             say("armed: rail reads %d uV, trips below %d uV", median, cfg.trip_uv);
             event("armed uv=%d", median);
             break;
@@ -685,6 +725,59 @@ static int int_arg(const char *name, const char *text, int minimum, int maximum)
     return (int)v;
 }
 
+#define SPARROW_BUILD "SPARROWPRC_USRD_S00147_1809060125_Q_"
+#define SPARROW_RAIL "/sys/devices/soc/qpnp-vadc-6/vph_pwr"
+
+/* The owner supplies all nine values together after measuring this particular
+ * unit. A single bounded record cannot inherit any of the starfire defaults. */
+static int read_calibration(const char *path, const char *serial)
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return 0;
+    struct stat st;
+    char buf[512];
+    int ok = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (off_t)sizeof buf &&
+        st.st_uid == geteuid() && !(st.st_mode & 022);
+    ssize_t size = ok ? read(fd, buf, sizeof buf) : -1;
+    close(fd);
+    if (size <= 0 || size >= (ssize_t)sizeof buf || size != st.st_size || memchr(buf, '\0', (size_t)size)) return 0;
+    buf[size] = 0;
+    char *fields[12], *save = NULL, *word = strtok_r(buf, " \t\r\n", &save);
+    for (unsigned i = 0; i < sizeof fields / sizeof fields[0]; i++) {
+        if (!word) return 0;
+        fields[i] = word;
+        word = strtok_r(NULL, " \t\r\n", &save);
+    }
+    if (word || strcmp(fields[0], "sparrowprc-v1") || strcmp(fields[1], SPARROW_BUILD) ||
+        !serial || !serial[0] || strcmp(fields[2], serial)) return 0;
+    cfg.interval_ms = int_arg("interval-ms", fields[3], 1, 1000);
+    cfg.debounce = int_arg("debounce", fields[4], 1, 100);
+    cfg.trip_uv = int_arg("trip-uv", fields[5], 1000000, 6000000);
+    cfg.hard_uv = int_arg("hard-uv", fields[6], 1000000, 6000000);
+    cfg.recover_uv = int_arg("recover-uv", fields[7], 1000000, 6000000);
+    cfg.off_uv = int_arg("off-uv", fields[8], 1000000, 6000000);
+    cfg.margin_uv = int_arg("margin-uv", fields[9], 0, 2000000);
+    cfg.recover_ms = int_arg("recover-ms", fields[10], 0, 600000);
+    cfg.hold_ms = int_arg("hold-ms", fields[11], 1, 3600000);
+    return 1;
+}
+
+#ifdef __ANDROID__
+static int property_is(const char *key, const char *value)
+{
+    char actual[PROP_VALUE_MAX];
+    return __system_property_get(key, actual) > 0 && !strcmp(actual, value);
+}
+
+static int is_sparrow(void)
+{
+    return property_is("ro.product.cpu.abi", "arm64-v8a") &&
+        property_is("ro.build.version.sdk", "27") && property_is("ro.product.device", "msm8953_64") &&
+        property_is("ro.product.board", "msm8953") && property_is("ro.board.platform", "msm8953") &&
+        property_is("ro.build.version.incremental", SPARROW_BUILD);
+}
+#endif
+
 static void usage(void)
 {
     fprintf(stderr,
@@ -695,21 +788,31 @@ static void usage(void)
             "         [--reboot-cmd CMD] [--poweroff-cmd CMD] [--wakelock FILE]\n"
             "         [--socket NAME|/PATH] [--packages FILE] [--allow-uid N] [--no-socket]\n"
             "  powerd --probe [--interval-ms N] [--duration S] [--vph FILE]\n"
+            "  powerd --manual-only [--dry-run] [--duration S]\n"
+            "  powerd --sparrow-profile FILE [--check-profile | --dry-run | --replay FILE]\n"
             "  powerd --replay FILE ...\n");
 }
 
 int main(int argc, char **argv)
 {
+    const char *profile = NULL, *serial = NULL;
+    int check_profile = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         const char *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(a, "--probe")) cfg.probe = 1;
+        else if (!strcmp(a, "--manual-only")) manual_only = 1;
+        else if (!strcmp(a, "--check-profile")) check_profile = 1;
         else if (!strcmp(a, "--dry-run")) cfg.dry = 1;
         else if (!strcmp(a, "--no-sync")) cfg.no_sync = 1;
         else if (!strcmp(a, "--trace")) cfg.trace = 1;
         else if (!strcmp(a, "--no-socket")) cfg.socket_name = NULL;
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(); return 0; }
         else if (!v) { usage(); return 2; }
+        else if (!strcmp(a, "--sparrow-profile")) profile = argv[++i];
+#ifndef __ANDROID__
+        else if (!strcmp(a, "--expect-serial")) serial = argv[++i];
+#endif
         else if (!strcmp(a, "--interval-ms")) cfg.interval_ms = int_arg(a, argv[++i], 1, 1000);
         else if (!strcmp(a, "--trip-uv")) cfg.trip_uv = int_arg(a, argv[++i], 1000000, 6000000);
         else if (!strcmp(a, "--hard-uv")) cfg.hard_uv = int_arg(a, argv[++i], 1000000, 6000000);
@@ -736,10 +839,36 @@ int main(int argc, char **argv)
             cfg.leds[cfg.led_count++] = argv[++i];
         } else { usage(); return 2; }
     }
+    if ((manual_only && (profile || cfg.probe || cfg.replay || !cfg.socket_name)) ||
+        (check_profile && !profile) || (profile && cfg.probe)) { usage(); return 2; }
+#ifdef __ANDROID__
+    char device_serial[PROP_VALUE_MAX];
+    if (manual_only || profile) {
+        if (!is_sparrow()) { fprintf(stderr, "powerd: unrecognized Sparrow firmware\n"); return 3; }
+        __system_property_get("ro.serialno", device_serial);
+        serial = device_serial;
+        if (profile) {
+            if (cfg.vph && strcmp(cfg.vph, SPARROW_RAIL)) return 2;
+            cfg.vph = SPARROW_RAIL;
+        }
+        if (!cfg.dry && !cfg.replay && !check_profile && (geteuid() != 0 || access("/system/bin/reboot", X_OK))) {
+            fprintf(stderr, "powerd: Android shutdown service prerequisites unavailable\n"); return 3;
+        }
+    } else if (!cfg.probe && !cfg.replay && !property_is("ro.product.cpu.abi", "armeabi-v7a")) {
+        fprintf(stderr, "powerd: automatic guard requires this unit's calibration; use --probe or --manual-only\n");
+        return 3;
+    }
+    if (cfg.probe && !cfg.vph && is_sparrow()) cfg.vph = SPARROW_RAIL;
+#endif
+    android_shutdown = manual_only || profile != NULL;
+    if (profile && !read_calibration(profile, serial)) {
+        fprintf(stderr, "powerd: invalid, unsafe, or mismatched Sparrow calibration\n"); return 2;
+    }
     if (cfg.hard_uv >= cfg.trip_uv || cfg.off_uv >= cfg.hard_uv || cfg.recover_uv <= cfg.trip_uv) {
         fprintf(stderr, "powerd: need off < hard < trip < recover\n");
         return 2;
     }
+    if (check_profile) { puts("OK sparrowprc profile"); return 0; }
 
     if (cfg.replay) {
         use_virtual = 1;
@@ -756,6 +885,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGPIPE, SIG_IGN);
 
+    if (manual_only) return run_manual();
     if (open_vph() < 0) {
         say("no VPH_PWR to read (%s)", cfg.vph ? cfg.vph : "searched /sys/devices/soc/qpnp-vadc-*");
         return 3;
@@ -767,6 +897,10 @@ int main(int argc, char **argv)
     for (int i = 0; i < MAX_LEDS; i++) led_fd[i] = -1;
     if (!cfg.replay) {
         sysrq_fd = open(cfg.sysrq, O_WRONLY | O_APPEND);
+        if (profile && sysrq_fd < 0 && !cfg.dry) {
+            say("emergency remount unavailable; calibrated guard cannot start");
+            return 3;
+        }
         for (int i = 0; i < cfg.led_count; i++) led_fd[i] = open(cfg.leds[i], O_WRONLY);
         if (sysrq_fd < 0) say("no %s: the emergency read-only step is unavailable", cfg.sysrq);
         wake_fd = open(cfg.wakelock, O_WRONLY | O_APPEND);

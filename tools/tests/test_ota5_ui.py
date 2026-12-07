@@ -9,6 +9,7 @@ import copy
 import io
 import json
 from pathlib import Path
+import shutil
 import sys
 import types
 import unittest
@@ -23,30 +24,43 @@ import test_ota5_device as real_inputs
 
 
 class Ota5UiBoundaryTest(unittest.TestCase):
+    _schema_apk = None
+    _schema_actual = None
+
     @classmethod
-    def setUpClass(cls):real_inputs.Ota5PreflightTest.setUpClass()
+    def setUpClass(cls):
+        real_inputs.Ota5PreflightTest.setUpClass()
+        if cls._schema_apk is None or not cls._schema_apk.is_file():
+            m = real_inputs.signed_fixture.OtaLanTest
+            cache = m.material_root / 'ui-baseline-schema'
+            cache.mkdir(exist_ok=True)
+            unsigned = cache / 'baseline-schema-unsigned.apk'
+            with zipfile.ZipFile(real_inputs.Ota5PreflightTest._baseline_apk) as source, zipfile.ZipFile(unsigned, 'w') as output:
+                for item in source.infolist():
+                    if not item.filename.startswith('META-INF/'): output.writestr(item, source.read(item))
+                output.writestr('assets/settings/system.json', (driver.ROOT / 'shared/schema/settings/system.json').read_bytes())
+            aligned = cache / 'baseline-schema-aligned.apk'
+            signed = cache / 'baseline-schema-signed.apk'
+            m.run_fixture([m.zipalign, '-f', '4', unsigned, aligned])
+            m.run_fixture([m.tools[1], 'sign', '--ks', m.keystore, '--ks-key-alias', 'thinkos',
+                '--ks-pass', 'env:' + driver.ota_lan.PRIVATE_PASSWORD_ENV, '--key-pass', 'env:' + driver.ota_lan.PRIVATE_PASSWORD_ENV,
+                '--v4-signing-enabled', 'false', '--out', signed, aligned])
+            cls._schema_apk = signed
+            cls._schema_actual = driver.release.inspect_apk(signed, m.signer, '0.1.0', tools=m.tools)
+
     @classmethod
-    def tearDownClass(cls):real_inputs.Ota5PreflightTest.tearDownClass()
+    def tearDownClass(cls): real_inputs.Ota5PreflightTest.tearDownClass()
 
     def setUp(self):
-        self.inputs=real_inputs.Ota5PreflightTest('runTest');self.inputs.setUp()
+        self.inputs = real_inputs.Ota5PreflightTest('runTest'); self.inputs.setUp()
         self.addCleanup(self.inputs.doCleanups)
-        m=self.inputs.material;work=m.work
-        unsigned=work/'baseline-schema-unsigned.apk'
-        with zipfile.ZipFile(self.inputs.baseline) as source,zipfile.ZipFile(unsigned,'w') as output:
-            for item in source.infolist():
-                if not item.filename.startswith('META-INF/'):output.writestr(item,source.read(item))
-            output.writestr('assets/settings/system.json',(driver.ROOT/'shared/schema/settings/system.json').read_bytes())
-        aligned=work/'baseline-schema-aligned.apk';signed=work/'baseline-schema-signed.apk'
-        m.run_fixture([m.zipalign,'-f','4',unsigned,aligned])
-        m.run_fixture([m.tools[1],'sign','--ks',m.keystore,'--ks-key-alias','thinkos',
-            '--ks-pass','env:'+driver.ota_lan.PRIVATE_PASSWORD_ENV,'--key-pass','env:'+driver.ota_lan.PRIVATE_PASSWORD_ENV,
-            '--v4-signing-enabled','false','--out',signed,aligned])
-        self.inputs.args.baseline_apk=signed
-        actual=driver.release.inspect_apk(signed,m.signer,'0.1.0',tools=m.tools)
-        self.inputs.observation['production_roots']['apk'].update(actual)
+        work = self.inputs.material.work
+        signed = work / 'baseline-schema-signed.apk'
+        shutil.copyfile(self._schema_apk, signed)
+        self.inputs.args.baseline_apk = signed
+        self.inputs.observation['production_roots']['apk'].update(copy.deepcopy(self._schema_actual))
         self.inputs.save_observation()
-        self.jar=work/'fixed-hierarchy.jar';self.jar.write_bytes(b'owner-reviewed-local-helper-fixture')
+        self.jar = work / 'fixed-hierarchy.jar'; self.jar.write_bytes(b'owner-reviewed-local-helper-fixture')
 
     def prepared(self):return self.inputs.prepare()
     def args(self,*extra):return driver.parser().parse_args(self.inputs.argv()+['--hierarchy-jar',str(self.jar)]+list(extra))

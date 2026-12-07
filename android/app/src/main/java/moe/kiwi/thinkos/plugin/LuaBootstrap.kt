@@ -30,94 +30,97 @@ local function immutable(t)
   local proxy={}; readonly[proxy]=true
   return originalSetmetatable(proxy,{__index=values,__newindex=function() error("read-only configuration") end,__metatable=false,__pairs=function() local k; return function() local v; k,v=next(values,k); return k,v end,nil,nil end})
 end
-tos={config=immutable(host("config")),json=json}
-tos.on=function(name,fn) assert(type(name)=="string" and type(fn)=="function"); handlers[name]=fn end
-tos.state={set=function(t) assert(type(t)=="table" or type(t)=="string"); host("state.set",t) end,get=function(path) return host("state.get",path or "") end}
-tos.store={get=function(k) return host("store.get",k) end,set=function(k,v) return host("store.set",k,v) end}
-tos.time={now=function() return host("time.now") end,format=function(ms,fmt,tz) if ms==nil then return "—" end; return host("time.format",ms,fmt or "@time",tz) end}
-tos.tz={home=function() return host("tz.home") end,info=function(id) return host("tz.info",id) end,zones=function(region) return host("tz.zones",region) end}
-tos.location={get=function() return host("location.get") end}
-local function astro(method,ms,place) local value,err=await(method,ms,place); if err then error(err) end; return value end
-tos.astro={sun=function(ms,place) return astro("astro.sun",ms,place) end,moon=function(ms,place) return astro("astro.moon",ms,place) end,seasons=function(year) return host("astro.seasons",year) end}
-tos.locale=function() return host("locale") end
-tos.units={get=function() return host("units.get") end,temperature=function(celsius) return host("units.temperature",celsius) end,wind=function(kmh) return host("units.wind",kmh) end}
+local function h(m) return function(...) return host(m,...) end end
+local function aw(m) return function(...) return await(m,...) end end
+local function nsHost(prefix,names)
+  local t={}; for i=1,#names do local n=names[i]; t[n]=h(prefix..n) end; return t
+end
+local function nsAwait(prefix,names)
+  local t={}; for i=1,#names do local n=names[i]; t[n]=aw(prefix..n) end; return t
+end
+local function strHost(m) return function(v) assert(type(v)=="string"); host(m,v) end end
+local function strAwait(m) return function(v) assert(type(v)=="string"); return await(m,v) end end
+local function boolHost(m) return function(on) host(m,on==true) end end
+local function unwrapHost(m) return function(...) local r=host(m,...); if r.error then return nil,r.error end; return r.value end end
 local nextTimer=0
 local function timer(seconds,fn,repeating,opts)
   assert(type(fn)=="function"); nextTimer=nextTimer+1; timers[nextTimer]=fn
   host("timer.add",nextTimer,seconds,repeating,opts and opts.align==true)
   return nextTimer
 end
-tos.timer={after=function(s,fn) return timer(s,fn,false) end,every=function(s,fn,opts) return timer(s,fn,true,opts) end,cancel=function(id) timers[id]=nil; host("timer.cancel",id) end,sleep=function(s) return await("sleep",s) end}
-tos.http={get=function(url,opts) return await("http.get",url,opts) end,post=function(url,body,opts) return await("http.post",url,body,opts) end, cancel=function(tag) return host("http.cancel",tag) end}
-tos.net={resolve=function(hostname) return await("net.resolve",hostname) end}
-tos.media={load=function(queue,opts) return await("media.load",queue,opts) end,probe=function(url,opts) return await("media.probe",url,opts) end}
-for _,method in ipairs({'play','pause','toggle','next','prev','seek','volume','stop','shuffle','repeat','jump','live','audioTrack','textTrack'}) do
-  tos.media[method]=function(...) return await("media."..method,...) end
-end
--- `repeat` is a Lua keyword; both media["repeat"](mode) and media.repeatMode(mode) are available.
-tos.media.repeatMode=tos.media["repeat"]
-tos.library={list=function(opts) local text,err=await("library.list",opts); if err then return nil,err end; return json.decode(text) end}
-tos.settings={
-  list=function() return host("settings.list") end,
-  get=function(scope) return host("settings.get",scope) end,
-  set=function(scope,key,value) local r=host("settings.set",scope,key,value); if r.error then return nil,r.error end; return r.value end,
-  setMany=function(scope,values) local r=host("settings.setMany",scope,values); if r.error then return nil,r.error end; return r.value end,
-  reset=function(scope,key) local r=host("settings.reset",scope,key); if r and r.error then return nil,r.error end end,
-  open=function(scope,section) assert(type(scope)=="string"); assert(section==nil or type(section)=="string"); host("settings.open",scope,section) end,
-  about=function() return host("settings.about") end,
+local lazyNs={
+  store=function() return nsHost("store.",{"get","set"}) end,
+  time=function() return {now=h("time.now"),format=function(ms,fmt,tz) if ms==nil then return "—" end; return host("time.format",ms,fmt or "@time",tz) end} end,
+  tz=function() return nsHost("tz.",{"home","info","zones"}) end,
+  location=function() return {get=h("location.get")} end,
+  astro=function()
+    local function a(m,ms,place) local v,err=await(m,ms,place); if err then error(err) end; return v end
+    return {sun=function(ms,p) return a("astro.sun",ms,p) end,moon=function(ms,p) return a("astro.moon",ms,p) end,seasons=h("astro.seasons")}
+  end,
+  units=function() return nsHost("units.",{"get","temperature","wind"}) end,
+  timer=function() return {after=function(s,fn) return timer(s,fn,false) end,every=function(s,fn,opts) return timer(s,fn,true,opts) end,cancel=function(id) timers[id]=nil; host("timer.cancel",id) end,sleep=aw("sleep")} end,
+  http=function() return {get=aw("http.get"),post=aw("http.post"),cancel=h("http.cancel")} end,
+  net=function() return {resolve=aw("net.resolve")} end,
+  media=function()
+    local t=nsAwait("media.",{"load","probe","play","pause","toggle","next","prev","seek","volume","stop","shuffle","repeat","jump","live","audioTrack","textTrack"})
+    -- `repeat` is a Lua keyword; both media["repeat"](mode) and media.repeatMode(mode) are available.
+    t.repeatMode=t["repeat"]
+    return t
+  end,
+  library=function() return {list=function(opts) local text,err=await("library.list",opts); if err then return nil,err end; return json.decode(text) end} end,
+  settings=function() return {
+    list=h("settings.list"),get=h("settings.get"),about=h("settings.about"),
+    set=unwrapHost("settings.set"),setMany=unwrapHost("settings.setMany"),
+    reset=function(scope,key) local r=host("settings.reset",scope,key); if r and r.error then return nil,r.error end end,
+    open=function(scope,section) assert(type(scope)=="string"); assert(section==nil or type(section)=="string"); host("settings.open",scope,section) end,
+  } end,
+  device=function() return {
+    get=h("device.get"),mode=h("device.mode"),setMode=strAwait("device.setMode"),
+    wifi=boolHost("device.wifi"),mute=boolHost("device.mute"),openAndroid=strHost("device.openAndroid"),
+    canSetLocale=aw("device.canSetLocale"),setLocale=strAwait("device.setLocale"),
+    canSetTimeZone=aw("device.canSetTimeZone"),setTimeZone=strAwait("device.setTimeZone"),
+    canPowerOff=aw("device.canPowerOff"),powerOff=aw("device.powerOff"),
+  } end,
+  onboarding=function() return {
+    status=h("onboarding.status"),open=function(mode) return host("onboarding.open",mode or "restart") end,
+    practice=h("onboarding.practice"),stop=h("onboarding.stop"),
+  } end,
+  panel=function() return {close=function() host("panel.close") end} end,
+  back=function() return {intercept=boolHost("back.intercept")} end,
+  cast=function() return {status=h("cast.status")} end,
+  update=function()
+    local t=nsAwait("update.",{"open","check","download","install"})
+    t.status=h("update.status")
+    return t
+  end,
+  plugins=function() return {
+    catalog=function(opts) return await("plugins.catalog",opts or {}) end,
+    installed=h("plugins.installed"),open=aw("plugins.open"),install=aw("plugins.install"),
+    update=aw("plugins.update"),uninstall=aw("plugins.uninstall"),
+    setAuto=function(id,on) local r=host("plugins.setAuto",id,on==true); if r.error then return nil,r.error end; return r.value end,
+  } end,
+  apps=function() return {
+    list=function() local text,err=await("apps.list"); if err then return nil,err end; return json.decode(text) end,
+    open=strAwait("apps.open"),
+  } end,
+  data=function() return {get=function(alias) assert(type(alias)=="string"); local r=host("data.get",alias); if r.error then return nil,r.error end; local ok,value=protected(json.decode,r.text); if not ok then return nil,"invalid" end; return value end} end,
+  command=function() return {call=function(name,args) assert(type(name)=="string"); local r=host("command.call",name,args); if r.error then return nil,r.error end; return true end} end,
+  tile=function() return {animate=function(name) assert(type(name)=="string"); local r=host("tile.animate",name); if r.error then return nil,r.error end; return true end} end,
+  i18n=function() return {t=h("i18n.t")} end,
+  page=function() return {focus=function(page,opts) host("page.focus",page,opts and opts.live==true) end,release=function(page) host("page.release",page) end} end,
+  log=function()
+    local t={}
+    for _,level in ipairs({"info","warn","error"}) do
+      t[level]=function(...) local a={}; for i=1,select("#",...) do a[i]=tostring(select(i,...)) end; host("log",level,table.concat(a," ")) end
+    end
+    return t
+  end,
 }
-tos.device={
-  get=function() return host("device.get") end,
-  mode=function() return host("device.mode") end,
-  setMode=function(value) assert(type(value)=="string"); return await("device.setMode",value) end,
-  wifi=function(on) host("device.wifi",on==true) end,
-  mute=function(on) host("device.mute",on==true) end,
-  openAndroid=function(target) assert(type(target)=="string"); host("device.openAndroid",target) end,
-  canSetLocale=function() return await("device.canSetLocale") end,
-  setLocale=function(tag) assert(type(tag)=="string"); return await("device.setLocale",tag) end,
-  canSetTimeZone=function() return await("device.canSetTimeZone") end,
-  setTimeZone=function(id) assert(type(id)=="string"); return await("device.setTimeZone",id) end,
-  canPowerOff=function() return await("device.canPowerOff") end,
-  powerOff=function() return await("device.powerOff") end,
-}
-tos.onboarding={
-  status=function() return host("onboarding.status") end,
-  open=function(mode) return host("onboarding.open",mode or "restart") end,
-  practice=function(name,text) return host("onboarding.practice",name,text) end,
-  stop=function() return host("onboarding.stop") end,
-}
-tos.panel={close=function() host("panel.close") end}
-tos.back={intercept=function(on) host("back.intercept",on==true) end}
-tos.cast={status=function() return host("cast.status") end}
-tos.update={
-  status=function() return host("update.status") end,
-  open=function() return await("update.open") end,
-  check=function() return await("update.check") end,
-  download=function() return await("update.download") end,
-  install=function() return await("update.install") end,
-}
-tos.plugins={
-  catalog=function(opts) return await("plugins.catalog",opts or {}) end,
-  installed=function() return host("plugins.installed") end,
-  open=function(id) return await("plugins.open",id) end,
-  install=function(id) return await("plugins.install",id) end,
-  update=function(id) return await("plugins.update",id) end,
-  uninstall=function(id) return await("plugins.uninstall",id) end,
-  setAuto=function(id,on) local r=host("plugins.setAuto",id,on==true); if r.error then return nil,r.error end; return r.value end,
-}
-tos.apps={
-  list=function() local text,err=await("apps.list"); if err then return nil,err end; return json.decode(text) end,
-  open=function(id) assert(type(id)=="string"); return await("apps.open",id) end,
-}
-tos.data={get=function(alias) assert(type(alias)=="string"); local r=host("data.get",alias); if r.error then return nil,r.error end; local ok,value=protected(json.decode,r.text); if not ok then return nil,"invalid" end; return value end}
-tos.command={call=function(name,args) assert(type(name)=="string"); local r=host("command.call",name,args); if r.error then return nil,r.error end; return true end}
-tos.tile={animate=function(name) assert(type(name)=="string"); local r=host("tile.animate",name); if r.error then return nil,r.error end; return true end}
-tos.i18n={t=function(key,params) return host("i18n.t",key,params) end}
-tos.page={focus=function(page,opts) host("page.focus",page,opts and opts.live==true) end,release=function(page) host("page.release",page) end}
-tos.log={}
-for _,level in ipairs({'info','warn','error'}) do
-  tos.log[level]=function(...) local a={}; for i=1,select('#',...) do a[i]=tostring(select(i,...)) end; host("log",level,table.concat(a,' ')) end
-end
+tos=originalSetmetatable({
+  config=immutable(host("config")),json=json,locale=h("locale"),
+  on=function(name,fn) assert(type(name)=="string" and type(fn)=="function"); handlers[name]=fn end,
+  state={set=function(t) assert(type(t)=="table" or type(t)=="string"); host("state.set",t) end,get=function(path) return host("state.get",path or "") end},
+},{__index=function(self,k) local fn=lazyNs[k]; if fn then local v=fn(); originalRawset(self,k,v); return v end end,__metatable=false})
 local modules={}
 require=function(name)
   assert(type(name)=="string" and #name<=128 and name:match('^[%w_%-%.]+$') and not name:find('..',1,true),"invalid module name")

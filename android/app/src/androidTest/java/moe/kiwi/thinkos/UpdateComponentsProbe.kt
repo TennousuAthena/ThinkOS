@@ -73,9 +73,8 @@ internal object UpdateComponentsProbe {
         check(installed.versionCode == BuildConfig.VERSION_CODE && installed.versionName == BuildConfig.VERSION_NAME)
         val installedFile = File(installed.applicationInfo!!.sourceDir)
         val apkBefore = sha(installedFile)
-        val device = UpdateCatalog.Device(Build.DEVICE, Build.VERSION.SDK_INT, installed.versionCode,
-            UpdateCatalog.sha256(installed.signatures!!.single().toByteArray()))
-        val fixture = UpdateFixture()
+        val device = UpdateDevice.installed(context)
+        val fixture = UpdateFixture(requireNotNull(UpdateDevice.catalogName))
         val keys = fixture.keys() // Channel/registry only; never ModuleManifest.Keys.
         val documents = ConcurrentHashMap<String, ByteArray>()
         val callbackCalls = AtomicInteger()

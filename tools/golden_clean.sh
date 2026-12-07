@@ -26,6 +26,8 @@ rm -f /data/misc/bluedroid/bt_config.conf /data/misc/bluedroid/bt_config.bak
 rm -f /data/property/persist.service.bdroid.bdaddr
 # Usage statistics are keyed by network name: the owner's Wi-Fi name was found inside them in the 2026-11-06 capture.
 rm -rf /data/system/netstats/* 2>/dev/null
+# The Magisk app logs every su command (who ran what) in its own database; found in the 2026-11-21 capture.
+rm -f /data/data/com.topjohnwu.magisk/databases/sulogs.db /data/data/com.topjohnwu.magisk/databases/sulogs.db-*
 cd /data/media/0/Download && rm -f ./*.zip
 rm -rf /data/local/tmp/* /data/system/dropbox/* /data/anr/* 2>/dev/null
 sync

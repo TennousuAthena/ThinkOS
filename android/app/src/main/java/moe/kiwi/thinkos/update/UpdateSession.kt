@@ -55,7 +55,7 @@ internal class UpdateSession(
         catalog = cached
         offer = null
         if (cached == null) return publish(UpdateIo.run { state.idle(channel) })
-        if (modules?.pendingDigest() == cached.digest) {
+        if (modules?.pendingDigest() == cached.digest && cached.incompatible(UpdateIo.run(device)) == null) {
             offer = Offer(cached.digest, cached.document.release, null)
             val prior = UpdateIo.run { state.snapshot(channel) }
             if (prior.catalog_digest == cached.digest && prior.phase == UpdateState.Phase.INSTALLING.name) return publish(prior)

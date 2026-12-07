@@ -186,19 +186,7 @@ class SettingsStore(
             val definition = scopes.getValue(scope)
             for ((low, high) in definition.constraints) {
                 if (low !in changed && high !in changed) continue
-                if (definition.fields.getValue(low).type == FieldType.TIME) {
-                    if ((changed[low] ?: get(scope, low)) == (changed[high] ?: get(scope, high)))
-                        throw SettingError("time_window", mapOf("key" to if (low in changed) high else low), "start and end must differ")
-                    continue
-                }
-                val a = (changed[low] ?: get(scope, low)) as Number
-                val b = (changed[high] ?: get(scope, high)) as Number
-                if (a.toDouble() >= b.toDouble()) {
-                    val lowChanged = low in changed
-                    val other = if (lowChanged) high else low
-                    throw SettingError("order", mapOf("key" to other, "below" to lowChanged),
-                        if (lowChanged) "must be below $high" else "must be above $low")
-                }
+                checkPair(definition, low, high, changed[low] ?: get(scope, low), changed[high] ?: get(scope, high), low in changed)
             }
             // A public UI write may require native confirmation. Validation and
             // compound constraints finish first; refusal leaves every key unchanged.
@@ -226,10 +214,11 @@ class SettingsStore(
         val keys: Set<String>
         synchronized(this) {
             val layer = local.optJSONObject(scope) ?: return
-            for ((first, second) in scopes.getValue(scope).constraints) {
-                if (field(scope, first).type != FieldType.TIME || (key != null && key != first && key != second)) continue
+            val definition = scopes.getValue(scope)
+            for ((first, second) in definition.constraints) {
+                if (key != null && key != first && key != second) continue
                 fun afterReset(name: String): Any = if (key == null || key == name) stored(server, scope, field(scope, name)) ?: field(scope, name).default else get(scope, name)
-                if (afterReset(first) == afterReset(second)) throw SettingError("time_window", message = "start and end must differ")
+                checkPair(definition, first, second, afterReset(first), afterReset(second), key == first)
             }
             keys = if (key == null) layer.keys().asSequence().toSet() else setOf(key).filter { layer.has(it) }.toSet()
             // Clearing a local false can reveal a delivered true. Inspect the
@@ -288,10 +277,10 @@ class SettingsStore(
                 incoming.remove(SystemSettings.Keys.THEME_NIGHT)
                 if (incoming.length() == 0) next.remove(SYSTEM)
             }
-            // A time window may cross midnight; only equal endpoints are invalid. Reject
-            // the pair together, including an update that would clear a local override.
+            // Cross-field constraints (both TIME non-equality and NUMBER ordering) must hold on
+            // the delivered layer and the effective layer. Reject violating pairs together.
             for (definition in scopes.values) for ((first, second) in definition.constraints) {
-                if (definition.fields.getValue(first).type != FieldType.TIME) continue
+                val type = definition.fields.getValue(first).type
                 val incoming = next.optJSONObject(definition.id)
                 val previous = server.optJSONObject(definition.id)
                 fun base(name: String): Any = incoming?.opt(name) ?: definition.fields.getValue(name).default
@@ -299,12 +288,13 @@ class SettingsStore(
                     val replaced = incoming?.has(name) == true && !same(previous?.opt(name), incoming.get(name))
                     return (if (replaced) null else stored(local, definition.id, definition.fields.getValue(name))) ?: base(name)
                 }
-                if (base(first) == base(second) || effective(first) == effective(second)) {
+                if (violatesConstraint(type, base(first), base(second)) || violatesConstraint(type, effective(first), effective(second))) {
                     val restored = incoming ?: JSONObject().also { next.put(definition.id, it) }
+                    val reason = if (type == FieldType.TIME) "start and end must differ" else "$first must be below $second"
                     for (name in listOf(first, second)) {
                         restored.remove(name)
                         previous?.opt(name)?.let { restored.put(name, it) }
-                        problems += RejectedSetting(definition.id, name, "start and end must differ")
+                        problems += RejectedSetting(definition.id, name, reason)
                     }
                     if (restored.length() == 0) next.remove(definition.id)
                 }
@@ -334,31 +324,29 @@ class SettingsStore(
 
     @Synchronized fun rejectedByServer(): List<RejectedSetting> = rejected
 
-    /** Device edits for the next report. Secret values never leave the device. */
+    /** Device edits for the next report. Secret values (and unregistered scopes) never leave the device. */
     @Synchronized fun overrides(): JSONObject {
         val out = JSONObject()
         for (id in local.keys()) {
-            val definition = scopes[id]
+            val definition = scopes[id] ?: continue
             val layer = local.getJSONObject(id)
             val visible = JSONObject()
-            for (key in layer.keys()) if (definition?.fields?.get(key)?.secret != true) visible.put(key, layer.get(key))
+            for (key in layer.keys()) if (definition.fields[key]?.secret != true) visible.put(key, layer.get(key))
             if (visible.length() > 0) out.put(id, visible)
         }
         return out
     }
 
-    private fun checkConstraints(scope: String, key: String, value: Any) {
-        val definition = scopes[scope] ?: return
-        for ((low, high) in definition.constraints) {
-            if (key != low && key != high) continue
-            val a = (if (key == low) value else get(scope, low)) as Number
-            val b = (if (key == high) value else get(scope, high)) as Number
-            if (a.toDouble() >= b.toDouble()) {
-                val other = if (key == low) high else low
-                throw SettingError("order", mapOf("key" to other, "below" to (key == low)),
-                    if (key == low) "must be below $high" else "must be above $low")
-            }
-        }
+    private fun violatesConstraint(type: FieldType, first: Any, second: Any): Boolean =
+        if (type == FieldType.TIME) first == second else (first as Number).toDouble() >= (second as Number).toDouble()
+
+    private fun checkPair(definition: SettingsScope, low: String, high: String, first: Any, second: Any, lowChanged: Boolean) {
+        val type = definition.fields.getValue(low).type
+        if (!violatesConstraint(type, first, second)) return
+        val other = if (lowChanged) high else low
+        if (type == FieldType.TIME) throw SettingError("time_window", mapOf("key" to other), "start and end must differ")
+        throw SettingError("order", mapOf("key" to other, "below" to lowChanged),
+            if (lowChanged) "must be below $high" else "must be above $low")
     }
 
     /** JSON round trips turn Long into Integer; numbers compare by value. */

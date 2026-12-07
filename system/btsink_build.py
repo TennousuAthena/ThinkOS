@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the fixed API27 resource overlay. Never installs or contacts a device."""
+"""Check reviewed API27 Bluetooth packages or build the starfire resource overlay."""
 import argparse
 import hashlib
 import io
@@ -26,10 +26,13 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def baseline():
-    value = json.loads((SOURCE / "baseline.json").read_text())
-    require(value["sdk"] == 27 and value["arch"] == "arm" and
-            value["target_package"] == "com.android.bluetooth", "Unexpected target baseline")
+def baseline(filename="baseline.json"):
+    value = json.loads((SOURCE / filename).read_text())
+    target = {"baseline.json": ("starfire", "arm", "overlay"), "sparrowprc.json": ("sparrowprc", "arm64", "native")}[filename]
+    require(value["sdk"] == 27 and (value["device"], value["arch"], value["sink_mode"]) == target and
+            value["target_package"] == "com.android.bluetooth" and
+            value["observed_default_bools"] == {name: value["sink_mode"] == "native" for name in RESOURCE_NAMES},
+            "Unexpected target baseline")
     return value
 
 
@@ -38,18 +41,26 @@ def verify_source_apk(path):
     require(path.is_file() and not path.is_symlink(), "Use a regular reviewed Bluetooth APK")
     require(not path.resolve().is_relative_to(ROOT), "Keep the extracted vendor APK outside the repository")
     require(0 < path.stat().st_size <= 32 * 1024 * 1024, "Bluetooth APK exceeds the build input bound")
-    require(hashlib.sha256(path.read_bytes()).hexdigest() == baseline()["target_sha256"],
-            "Bluetooth APK does not match the read-only device receipt")
-    return path
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    for name in ("baseline.json", "sparrowprc.json"):
+        receipt = baseline(name)
+        if digest == receipt["target_sha256"]:
+            return receipt
+    raise ValueError("Bluetooth APK does not match any reviewed device receipt")
 
 
-def verify_resource_dump(text):
+def verify_resource_dump(text, expected):
     for name in RESOURCE_NAMES:
         blocks = re.findall(r"^\s+resource 0x[0-9a-fA-F]+ bool/" + re.escape(name) +
                             r"\s*\n(.*?)(?=^\s+resource |\Z)", text, re.M | re.S)
         require(len(blocks) == 1, "Missing or duplicated Bluetooth boolean")
         values = re.findall(r"^\s+\(([^)]*)\)\s+(true|false)\s*$", blocks[0], re.M)
-        require(values == [("", "false")], "Bluetooth boolean differs from the reviewed default")
+        require(values == [("", str(expected[name]).lower())], "Bluetooth boolean differs from the reviewed default")
+
+
+def verify_signer(text, expected):
+    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", text, re.M)
+    require(signers == [expected], "Bluetooth APK signer differs from the reviewed certificate")
 
 
 def verify_declaration():
@@ -125,11 +136,13 @@ def command(args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bluetooth-apk", type=Path, required=True, help="Reviewed original APK, outside the repository")
+    parser.add_argument("--check-only", action="store_true", help="Report resource defaults and deployment mode, without building a ZIP")
     parser.add_argument("--sdk", type=Path)
     parser.add_argument("--debug-keystore", type=Path, default=Path.home() / ".android/debug.keystore")
     parser.add_argument("--output", type=Path, default=ROOT / "system/build/thinkos-btsink-v1.0.zip")
     args = parser.parse_args()
-    original = verify_source_apk(args.bluetooth_apk)
+    original = args.bluetooth_apk
+    receipt = verify_source_apk(original)
     verify_declaration()
     sdk = args.sdk
     if sdk is None:
@@ -138,12 +151,20 @@ def main():
         require(match is not None, "Pass --sdk or configure android/local.properties")
         sdk = Path(match[1].strip())
     tools, android_jar = sdk_tools(sdk)
-    require(args.debug_keystore.is_file() and not args.debug_keystore.is_symlink(),
-            "An existing local debug keystore is required; no key is generated")
+    verification = command([tools / "apksigner", "verify", "--min-sdk-version", "27", "--max-sdk-version", "27",
+                            "--print-certs", original], capture_output=True, text=True).stdout
+    verify_signer(verification, receipt["signer_sha256"])
     badging = command([tools / "aapt2", "dump", "badging", original], capture_output=True, text=True).stdout
     require(re.search(r"^package: name='com\.android\.bluetooth'", badging, re.M), "Unexpected source APK package")
     dump = command([tools / "aapt2", "dump", "resources", original], capture_output=True, text=True).stdout
-    verify_resource_dump(dump)
+    verify_resource_dump(dump, receipt["observed_default_bools"])
+    if args.check_only:
+        print(json.dumps({key: receipt[key] for key in ("device", "sink_mode", "target_sha256", "observed_default_bools")}))
+        return
+    if receipt["sink_mode"] == "native":
+        parser.error("Sparrow enables both Bluetooth resources natively; skip the overlay. Use --check-only for a report.")
+    require(args.debug_keystore.is_file() and not args.debug_keystore.is_symlink(),
+            "An existing local debug keystore is required; no key is generated")
     with tempfile.TemporaryDirectory(prefix="thinkos-btsink-") as directory:
         work = Path(directory)
         compiled, unsigned, aligned, signed = [work / name for name in ("res.zip", "unsigned.apk", "aligned.apk", "overlay.apk")]

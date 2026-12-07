@@ -160,3 +160,24 @@ HUA0BWUT，0.1.32 引导页开着、联网，读 `/sys/block/mmcblk0/stat` 每�
 ## 睡眠背光租约（2026-11-18）
 
 `thinkos-power` v0.3 增加三条同一 socket、同一对端鉴权的固定命令。`DARK_BEGIN` 持有 20 秒租约并记住当前非零亮度。`DARK_KEEP` 仅在活动租约且仍为 0 时续约。`DARK_END` 在仍为 0 时还原原值。命令无参数，只操作 ThinkSmart 的固定背光节点。到期、正常守护进程退出时同样还原。掉压和关机仍走既有应急路径。应用在前台、有焦点且已降到最低亮度时才申请，经 MODE-0 后可从本地设置开启。
+
+## Sparrow 原厂固件（2026-11-23）
+
+适用对象为 `msm8953_64`、API 27、固件 `SPARROWPRC_USRD_S00147_1809060125_Q_`。本节的实机是 `4587c06d`。`thinkos-power` v0.8 在此固件上默认以 `--manual-only` 启动。ThinkOS 原生确认后，守护进程按原 socket 的对端 UID 鉴权，再执行 Android 的正常关机命令 `/system/bin/reboot -p`。此模式在命令 socket 上等待，支持原有的背光租约；空闲时不采样 VPH，也不持有保护用的唤醒锁。供电轨缺失仍可手动关机。
+
+**真机记录。** 在独立的 `/data/local/tmp` 目录下以 root 启动了限时 32 位守护进程，向它指定了不存在的供电轨。只读查询分别返回 `OK thinkos-power 3` 和 `OK {"protocol":1,"poweroff":true,"automatic":false}`。另一独立进程加 `--dry-run` 后，收到 `POWEROFF` 并记录了正常关机调用；设备保持运行，临时目录已清理。设备上的 `/system/bin/reboot` 可执行，内容含 `usage: %s [-p] [rebootcommand]`、`shutdown` 和 `sys.powerctl`。真实关机、插电时是否自动再开机、持久模块的开机启动、熄屏与恢复亮度，均另由在场所有者验收。
+
+**自动掉电保护的验收条件。** 本机可读 `/sys/devices/soc/qpnp-vadc-6/vph_pwr`。通电读数不包含掉压预警时长。所有者先核对恢复材料，在能承受硬断电的同一台样机上，按 §5 分别测圆口断开和墙端断开。使用 `powerd --probe --vph /sys/devices/soc/qpnp-vadc-6/vph_pwr` 将原始样本留在外部主机，并记录供电条件、负载、采样间隔和时间戳。USB 供电可能影响结果，单独记录。在同一机器测得最差情况下的预警时间，确认覆盖采样、去抖、同步和只读重挂载后，才决定是否启用自动保护。若采样到最后一直是正常电压，维持手动模式。Starfire 的两次圆口拔线已有这样的结果。
+
+**校准文件。** 硬件所有者在本机测量后，将固件、序列号、供电轨和九项参数填入 JSON 记录。字段、单位、整型范围及必填项见 [Sparrow 电源校准 schema](../shared/schema/settings/sparrow-power-calibration.json)。这是 ADR-017 下供所有者离线使用的硬件设置 schema。每台设备必须有自己的实测值，九项均无默认值；该文件不进入应用设置，Lua 和普通应用不接触调参入口。
+
+先运行 `python3 -I system/gen_power_profile.py --input measurements.json`。如检查通过，再加 `--output sparrowprc.profile` 写出新的 0600 文件。工具检查设备型号、固件、节点和电压次序，拒绝缺项、重名键和超范围值。以下是生成器写给守护进程的 v1 线格式，上限为 511 字节。
+
+```text
+sparrowprc-v1 SPARROWPRC_USRD_S00147_1809060125_Q_ SERIAL INTERVAL_MS DEBOUNCE TRIP_UV HARD_UV RECOVER_UV OFF_UV MARGIN_UV RECOVER_MS HOLD_MS
+```
+
+1. `SERIAL` 取该机 `ro.serialno`。供电轨绑定上述固定节点。电压必须满足 `OFF_UV < HARD_UV < TRIP_UV < RECOVER_UV`。上膛还需供电稳定时的样本中位数达到 `TRIP_UV + MARGIN_UV`。
+2. 主机运行 `system/build-power.sh --host`，再用 `system/build/powerd-host --sparrow-profile PROFILE --expect-serial SERIAL --check-profile` 校验完整性。记录电压时同时保留时间戳；将样本按配置的采样周期重采样为每行一个 µV 值，读失败用 `x`。用同一组参数把 `--check-profile` 换成 `--replay SAMPLES`，核对正常负载、掉压和恢复的状态转移。回放使用虚拟时钟，实物保持时间须以原始曲线复核。
+3. 对通过审核的文件，先在该机的私有临时目录里以 root 执行 `powerd --sparrow-profile PROFILE --check-profile`。该命令只验证文件、硬件和序列号，在读取供电轨或打开执行器前退出。正式启用时，由所有者将文件放在 `/data/adb/thinkos-power/sparrowprc.profile`（上级目录 root:root 0700，文件 root:root 0600），经现场确认后重新启动模块。保留校准参数、原始测量与审核日期。
+4. 没有有效文件时，启动手动服务。有效文件启用监测后，通过 `STATUS` 看 `automatic`；只有实测启动样本满足上膛条件才为 `true`。物理断电和启动恢复的最终试验由所有者在场进行。停用校准时，所有者移走文件后重新启动模块。

@@ -2,7 +2,10 @@ package moe.kiwi.thinkos.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
@@ -38,6 +41,8 @@ internal class PanelHost(
     private var content: PageView? = null
     private var palette = Palette.DARK
     private var night = 0f
+    private var colorsDirty = false
+    private var nightDirty = false
     private var settle: ValueAnimator? = null
     private var velocity: VelocityTracker? = null
 
@@ -61,6 +66,11 @@ internal class PanelHost(
     }
 
     private inner class Sheet(context: Context) : FrameLayout(context) {
+        private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val handleRect = RectF()
+        fun updateHandleColor(color: Int) {
+            if (handlePaint.color != color) { handlePaint.color = color; invalidate() }
+        }
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val page = content
             if (page == null) { setMeasuredDimension(0, 0); return }
@@ -69,6 +79,21 @@ internal class PanelHost(
             setMeasuredDimension(w, h)
         }
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { content?.layout(0, 0, r - l, b - t) }
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            if (width <= 0 || height <= 0) return
+            val handleW = 36 * dp
+            val handleH = Stroke.TRACK * dp
+            val cx = width / 2f
+            val cy = height - PanelGeometry.PAD_BOTTOM_DP * dp / 2f
+            handleRect.set(cx - handleW / 2f, cy - handleH / 2f, cx + handleW / 2f, cy + handleH / 2f)
+            canvas.drawRoundRect(handleRect, handleH / 2f, handleH / 2f, handlePaint)
+        }
+    }
+
+    private fun applySheetPalette(value: Palette) {
+        shape.setColor(PanelStyle.sheetBackground(value))
+        sheet.updateHandleColor(PanelStyle.handleColor(value))
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -80,24 +105,38 @@ internal class PanelHost(
         place()
     }
 
+    /** True once the sheet's page has been instantiated (even while still closed). */
+    val isPrepared: Boolean get() = content != null
+
+    /** Pre-builds and lays out the sheet offscreen while closed so the first top-edge pull does not stall input. */
+    fun prewarm(page: PluginPage?, widgets: List<PluginWidget>, screenWidth: Int, screenHeight: Int) {
+        if (showing || isPrepared || page == null || screenWidth <= 0 || screenHeight <= 0) return
+        if (!prepare(page, widgets)) return
+        content?.panelScreen(screenWidth, screenHeight)
+        measure(MeasureSpec.makeMeasureSpec(screenWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(screenHeight, MeasureSpec.EXACTLY))
+        layout(0, 0, screenWidth, screenHeight)
+    }
+
     /** Sets up the sheet's page for [page]; false when the plugin that owns the panel is not running. */
-    fun prepare(page: PluginPage?, widgets: List<PluginWidget>): Boolean {
+    fun prepare(page: PluginPage?, widgets: List<PluginWidget>, forceRefresh: Boolean = false): Boolean {
         if (page == null) return false
         val existing = content
         if (existing == null || existing.page.key != page.key) {
             existing?.let { sheet.removeView(it) }
             content = PageView(context, page, "main", widgets, events, state).also {
                 sheet.addView(it, LayoutParams(-2, -2))
+                applySheetPalette(palette)
                 it.colors(palette); it.night(night)
+                colorsDirty = false; nightDirty = false
             }
-        } else existing.update(page, widgets)
+        } else if (forceRefresh || existing.page !== page) existing.update(page, widgets)
         return true
     }
 
     /** The plugin's declarations changed (hot update, language): keep the sheet in step. */
     fun refresh(page: PluginPage?, widgets: List<PluginWidget>) {
         if (page == null) { close(false); content?.let { sheet.removeView(it) }; content = null; return }
-        if (content != null) prepare(page, widgets)
+        if (content != null) prepare(page, widgets, forceRefresh = true)
     }
 
     /** A finger went down in the edge zone and has begun to pull: show the sheet at progress 0 and follow the finger. */
@@ -105,10 +144,21 @@ internal class PanelHost(
         settle?.cancel(); settle = null
         removeCallbacks(idleClose)
         if (!showing) {
+            if (colorsDirty) {
+                colorsDirty = false
+                applySheetPalette(palette)
+                content?.colors(palette)
+            }
+            if (nightDirty) {
+                nightDirty = false
+                content?.night(night)
+            }
             visibility = VISIBLE
             content?.panelScreen(screenWidth, screenHeight)
-            measure(MeasureSpec.makeMeasureSpec(screenWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(screenHeight, MeasureSpec.EXACTLY))
-            layout(0, 0, screenWidth, screenHeight)
+            if (width != screenWidth || height != screenHeight || isLayoutRequested || sheet.height <= 0) {
+                measure(MeasureSpec.makeMeasureSpec(screenWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(screenHeight, MeasureSpec.EXACTLY))
+                layout(0, 0, screenWidth, screenHeight)
+            }
             progress = 0f
             content?.active(true)
             events.panelChanged(true)
@@ -151,15 +201,23 @@ internal class PanelHost(
     fun close(animated: Boolean = true) {
         if (!showing) return
         removeCallbacks(idleClose)
-        if (animated && !MotionOff.reduced(context)) settleTo(0f, 0f)
+        if (animated && !MotionOff.reduced(context) && ValueAnimator.areAnimatorsEnabled()) settleTo(0f, 0f)
         else { settle?.cancel(); settle = null; progress = 0f; finish(false) }
     }
 
     private fun settleTo(target: Float, velocityPerSecond: Float) {
         settle?.cancel()
+        settle = null
         targetOpen = target >= 1f
         removeCallbacks(idleClose)
-        if (MotionOff.reduced(context)) { progress = target; place(); finish(targetOpen); return }
+        val atTarget = (target <= 0f && progress <= 0f && velocityPerSecond <= 0f) ||
+            (target >= 1f && progress >= 1f && velocityPerSecond >= 0f)
+        if (atTarget || MotionOff.reduced(context) || !ValueAnimator.areAnimatorsEnabled()) {
+            progress = target
+            place()
+            finish(targetOpen)
+            return
+        }
         settle = Motion.spring(progress, target, velocityPerSecond, { progress = it.coerceIn(0f, 1.04f); place() }) { settle = null; progress = target; place(); finish(targetOpen) }
     }
 
@@ -186,6 +244,7 @@ internal class PanelHost(
     private var downY = 0f
     private var closing = false
     private var closeFrom = 0f
+    private var closeStartProgress = 1f
     private var moved = false
 
     private var lastInteraction = 0L
@@ -196,7 +255,16 @@ internal class PanelHost(
             if (event.actionMasked != MotionEvent.ACTION_MOVE || now - lastInteraction >= 500) { lastInteraction = now; interaction() }
             if (targetOpen && settle == null) scheduleIdle()
         }
-        return super.dispatchTouchEvent(event)
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            when (StageGesturePolicy.panelTouchEndAction(showing, closing, settle != null, progress, targetOpen)) {
+                StageGesturePolicy.PanelEndAction.SETTLE_OPEN -> settleTo(1f, 0f)
+                StageGesturePolicy.PanelEndAction.SETTLE_CLOSED -> settleTo(0f, 0f)
+                StageGesturePolicy.PanelEndAction.SCHEDULE_IDLE -> scheduleIdle()
+                StageGesturePolicy.PanelEndAction.NONE -> Unit
+            }
+        }
+        return handled
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
@@ -221,6 +289,7 @@ internal class PanelHost(
     private fun startClosing(event: MotionEvent) {
         closing = true
         closeFrom = event.y
+        closeStartProgress = progress.coerceIn(0f, 1f)
         velocity?.recycle(); velocity = VelocityTracker.obtain().also { it.addMovement(event) }
         removeCallbacks(idleClose)
     }
@@ -234,7 +303,7 @@ internal class PanelHost(
                 if (closing) {
                     velocity?.addMovement(event)
                     val dragged = (closeFrom - event.y).coerceAtLeast(0f)
-                    progress = (1f - dragged / sheet.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    progress = (closeStartProgress - dragged / sheet.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                     place()
                 }
             }
@@ -253,8 +322,21 @@ internal class PanelHost(
     }
 
     // ---- what the stage forwards ----
-    fun colors(value: Palette) { palette = value; shape.setColor(value.surface); content?.colors(value) }
-    fun night(amount: Float) { night = amount; content?.night(amount) }
+    fun colors(value: Palette) {
+        if (palette == value && !colorsDirty) return
+        palette = value
+        if (!showing) { colorsDirty = true; return }
+        colorsDirty = false
+        applySheetPalette(value)
+        content?.colors(value)
+    }
+    fun night(amount: Float) {
+        if (night == amount && !nightDirty) return
+        night = amount
+        if (!showing) { nightDirty = true; return }
+        nightDirty = false
+        content?.night(amount)
+    }
     fun bind(pluginId: String, paths: Set<String>) { content?.bind(pluginId, paths) }
     fun tick(now: Long, attention: Attention) { if (showing) content?.tick(now, attention) }
     fun localeChanged() { content?.localeChanged() }

@@ -24,8 +24,6 @@ class BackGate(private val graceMillis: Long = GRACE_MILLIS) {
 
     fun intercept(plugin: String, on: Boolean) {
         if (on) intercepting += plugin else forget(plugin)
-        // Giving the interception back is an answer too.
-        if (!on) answered(plugin)
     }
 
     /** The plugin reacted to the `back` it was sent (it changed what it shows, closed itself, gave the interception back). */

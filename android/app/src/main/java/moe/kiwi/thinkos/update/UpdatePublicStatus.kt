@@ -50,7 +50,7 @@ internal object UpdatePublicStatus {
                 state.phase in setOf("AVAILABLE", "FAILED"),
             status.configured && eligible && moduleAction && status.installable && !status.busy && state.phase == "READY" &&
                 (offer!!.release.modules.isEmpty() || modules != null) && environment.allowsInstall(), state.downloaded, state.size,
-            offer?.release?.modules.orEmpty().map { module ->
+            offer?.takeIf { eligible || it.ineligible == UpdateCatalog.Ineligible.VERSION }?.release?.modules.orEmpty().map { module ->
                 val installed = modules?.installedCodes?.get(module.id)?.takeIf { it >= -1 }
                 val componentState = when {
                     modules?.active != true && installed != null && installed >= module.code -> "current"

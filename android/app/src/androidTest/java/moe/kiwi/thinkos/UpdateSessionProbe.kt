@@ -1,7 +1,6 @@
 package moe.kiwi.thinkos
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
@@ -32,12 +31,7 @@ internal class UpdateSessionProbe(private val context: Context, private val dire
     private val sourceApk = File(directory, "packages/valid.apk")
     private val fixtureInfo get() = JSONObject(File(directory, "packages/fixtures.json").readText())
     private fun environment() = MutableStateFlow(UpdateSession.Environment(Attention.AMBIENT, false, false))
-    @Suppress("DEPRECATION")
-    private fun device(): UpdateCatalog.Device {
-        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-        return UpdateCatalog.Device(android.os.Build.DEVICE, android.os.Build.VERSION.SDK_INT, info.versionCode,
-            UpdateCatalog.sha256(info.signatures!!.single().toByteArray()))
-    }
+    private fun device() = UpdateDevice.installed(context)
     private fun now(): UpdateState.Time {
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 }?.toLong()
         return UpdateState.Time(boot, SystemClock.elapsedRealtime(), WallClock.now().takeIf { it >= 1_704_067_200_000L })
@@ -55,7 +49,7 @@ internal class UpdateSessionProbe(private val context: Context, private val dire
 
     suspend fun prepare(): Unit = coroutineScope {
         root.mkdirs()
-        val fixture = UpdateFixture()
+        val fixture = UpdateFixture(requireNotNull(UpdateDevice.catalogName))
         File(root, "public-keys.json").writeBytes(UpdateFixture.bytes(fixture.production()))
         val keys = UpdateKeys.parse(File(root, "public-keys.json").readBytes())
         val payload = sourceApk.readBytes()

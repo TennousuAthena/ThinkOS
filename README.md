@@ -1,7 +1,7 @@
 # ThinkOS
 
 > 一块好看、会动、能听会看的桌面屏幕。（原名 ThinkBase）
-> 目标设备：Lenovo ThinkSmart View CD-18781Y（Android 8.1 / armv7 / 2GB）
+> 参考设备：Lenovo ThinkSmart View CD-18781Y（Android 8.1 / armv7 / 2GB）。第二个目标为运行 SPARROWPRC 原厂 Android 8.1 的设备，应用继续使用 armv7。进度见 [Sparrow 实机验收](docs/sparrowprc.md)。
 
 ## 这是什么
 

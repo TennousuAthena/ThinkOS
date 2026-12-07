@@ -8,11 +8,11 @@ import java.security.Signature
 import java.util.Base64
 
 /** All signing keys and document signatures are ephemeral test material, never deployed. */
-internal class UpdateFixture {
+internal class UpdateFixture(target: String = "starfire") {
     val active = ec(); val backup = ec(); val registry = ec(); val registryBackup = ec(); val test = ec()
     val payload = ByteArray(100_000) { (it * 13).toByte() }
     val signer = "a".repeat(64)
-    val device = UpdateCatalog.Device("starfire", 27, 1001, signer)
+    val device = UpdateCatalog.Device(target, 27, 1001, signer)
     fun key(id: String, pair: KeyPair) = JSONObject().put("id", id).put("algorithm", "SHA256withECDSA")
         .put("spki", Base64.getEncoder().encodeToString(pair.public.encoded))
     fun production() = JSONObject().put("schema", 1)
@@ -23,7 +23,7 @@ internal class UpdateFixture {
     fun catalog(seq: Long = 1, channel: String = "stable", url: String = "https://updates.test/app.apk") = JSONObject()
         .put("schema", 1).put("channel", channel).put("seq", seq).put("published", 100).put("expires", 200)
         .put("release", JSONObject().put("version", "0.2.0").put("code", 2000).put("api", 9)
-            .put("device", JSONArray().put("starfire")).put("sdk", 27).put("sha256", UpdateCatalog.sha256(payload))
+            .put("device", JSONArray().put(device.name)).put("sdk", 27).put("sha256", UpdateCatalog.sha256(payload))
             .put("size", payload.size).put("signer", signer).put("urls", JSONArray().put(url))
             .put("modules", JSONArray()).put("notes", JSONObject().put("zh-Hans", "更新内容")).put("source", "https://source.test/v0.2.0"))
     fun module(id: String = "thinkos-cast", kind: String = "magisk") = JSONObject().put("id", id).put("kind", kind)

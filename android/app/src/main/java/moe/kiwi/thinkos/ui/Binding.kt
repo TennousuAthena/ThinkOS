@@ -18,32 +18,84 @@ import kotlin.math.roundToLong
  */
 object Binding {
     private val NO_STRINGS: (String) -> String? = { null }
+    private val ALL_PATHS: Set<String> = setOf("")
+    private const val COMPILE_CACHE_LIMIT = 512
+    private val compileCache = object : LinkedHashMap<String, Template>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Template>): Boolean =
+            size > COMPILE_CACHE_LIMIT
+    }
 
     class Template internal constructor(private val parts: List<Part>) {
         val dependencies: Set<String> = parts.mapNotNull { it.path }.toSet()
-        fun affected(paths: Set<String>): Boolean = dependencies.any { path ->
-            paths.any { changed -> changed.isEmpty() || path == changed || path.startsWith("$changed.") || changed.startsWith("$path.") }
-        }
-        fun render(state: JSONObject, variant: String, strings: (String) -> String? = NO_STRINGS, item: JSONObject? = null): String = buildString {
-            parts.forEach { append(it.render(state, variant, strings, item)) }
+        private val depArray: Array<String> = dependencies.toTypedArray()
+        private val singlePart: Part? = if (parts.size == 1) parts[0] else null
+
+        fun affected(paths: Set<String>): Boolean = anyAffected(depArray, paths)
+
+        fun render(state: JSONObject, variant: String, strings: (String) -> String? = NO_STRINGS, item: JSONObject? = null): String {
+            singlePart?.let { return it.render(state, variant, strings, item) }
+            if (parts.isEmpty()) return ""
+            return buildString {
+                for (i in parts.indices) append(parts[i].render(state, variant, strings, item))
+            }
         }
     }
 
     internal class Part(val literal: String?, val path: String?, val formats: List<(Any?) -> Any?>, val reference: String? = null) {
+        private val isVariant = path == "variant"
+        private val itemOnly = path?.startsWith('.') == true
+        private val segments: Array<String> = when {
+            path == null || isVariant -> emptyArray()
+            itemOnly -> path.substring(1).split('.').toTypedArray()
+            else -> path.split('.').toTypedArray()
+        }
+        private val indices: IntArray = IntArray(segments.size) { segments[it].toIntOrNull() ?: -1 }
+
         fun render(state: JSONObject, variant: String, strings: (String) -> String?, item: JSONObject?): String {
             literal?.let { return it }
             reference?.let { return strings(it) ?: it }          // a missing translation shows its key
-            var value = when {
-                path == "variant" -> variant
-                path?.startsWith('.') == true -> item?.let { lookup(it, path.substring(1)) }
-                else -> item?.let { lookup(it, path.orEmpty()) } ?: lookup(state, path.orEmpty())
+            var value: Any? = when {
+                isVariant -> variant
+                itemOnly -> item?.let { lookupSegments(it, segments, indices) }
+                else -> item?.let { lookupSegments(it, segments, indices) } ?: lookupSegments(state, segments, indices)
             }
-            formats.forEach { value = it(value) }
+            for (i in formats.indices) value = formats[i](value)
             return if (value == null || value == JSONObject.NULL) "" else value.toString()
         }
     }
 
+    internal fun pathMatches(path: String, changed: String): Boolean {
+        if (changed.isEmpty() || path == changed) return true
+        val pLen = path.length
+        val cLen = changed.length
+        return (pLen > cLen && path[cLen] == '.' && path.startsWith(changed)) ||
+            (cLen > pLen && changed[pLen] == '.' && changed.startsWith(path))
+    }
+
+    internal fun anyAffected(deps: Array<String>, paths: Set<String>): Boolean {
+        if (deps.isEmpty() || paths.isEmpty()) return false
+        if ("" in paths) return true
+        for (i in deps.indices) {
+            val dep = deps[i]
+            for (changed in paths) {
+                if (pathMatches(dep, changed)) return true
+            }
+        }
+        return false
+    }
+
     fun compile(template: String): Template {
+        synchronized(compileCache) {
+            compileCache[template]?.let { return it }
+        }
+        val compiled = compileUncached(template)
+        synchronized(compileCache) {
+            compileCache[template] = compiled
+        }
+        return compiled
+    }
+
+    private fun compileUncached(template: String): Template {
         if (template.startsWith("@") && !template.startsWith("@@") && "{{" !in template) {
             return Template(listOf(Part(null, null, emptyList(), reference = template.substring(1))))
         }
@@ -66,19 +118,25 @@ object Binding {
     /** `@@x` is the escaped literal `@x`, but only at the very start of a template. */
     private fun literalText(text: String, atStart: Boolean) = if (atStart && text.startsWith("@@")) text.substring(1) else text
 
+    private fun asFiniteDouble(value: Any?): Double? = when (value) {
+        is Number -> value.toDouble().takeIf(Double::isFinite)
+        null, JSONObject.NULL -> null
+        else -> value.toString().toDoubleOrNull()?.takeIf(Double::isFinite)
+    }
+
     private fun formatter(spec: String): (Any?) -> Any? {
         val op = spec.substringBefore(' ')
         val arg = spec.substringAfter(' ', "").trim().trim('"', '\'')
         val precision = arg.toIntOrNull()?.coerceIn(0, 6) ?: 0
-        val pattern = if (op in setOf("time", "date")) arg.ifBlank { if (op == "time") "@time" else "@date" } else ""
+        val pattern = if (op == "time" || op == "date") arg.ifBlank { if (op == "time") "@time" else "@date" } else ""
         return { value ->
             when (op) {
                 "default" -> if (value == null || value == JSONObject.NULL || value.toString().isEmpty()) arg else value
                 "upper" -> value?.toString()?.uppercase(Locale.getDefault())
                 "lower" -> value?.toString()?.lowercase(Locale.getDefault())
-                "round" -> value?.toString()?.toDoubleOrNull()?.takeIf(Double::isFinite)?.roundToLong()
-                "fixed" -> value?.toString()?.toDoubleOrNull()?.takeIf(Double::isFinite)?.let { String.format(Locale.getDefault(), "%.${precision}f", it) }
-                "time", "date" -> value?.toString()?.toDoubleOrNull()?.let { millis ->
+                "round" -> asFiniteDouble(value)?.roundToLong()
+                "fixed" -> asFiniteDouble(value)?.let { String.format(Locale.getDefault(), "%.${precision}f", it) }
+                "time", "date" -> asFiniteDouble(value)?.let { millis ->
                     runCatching { ZoneFormat.format(pattern, millis.toLong(), Zones.home()) }.getOrNull()
                 }
                 else -> value
@@ -88,30 +146,68 @@ object Binding {
 
     fun render(template: String, state: JSONObject, variant: String): String = compile(template).render(state, variant)
 
+    private fun lookupSegments(state: JSONObject, segments: Array<String>, indices: IntArray): Any? {
+        var current: Any? = state
+        for (i in segments.indices) {
+            current = when (val value = current) {
+                is JSONObject -> value.opt(segments[i])
+                is JSONArray -> indices[i].let { idx -> if (idx >= 0) value.opt(idx) else null }
+                else -> return null
+            }
+            if (current == null) return null
+        }
+        return current.takeUnless { it == JSONObject.NULL }
+    }
+
     fun lookup(state: JSONObject, path: String): Any? {
         var current: Any? = state
-        path.split('.').forEach { part ->
+        var start = 0
+        val len = path.length
+        while (true) {
+            val dot = path.indexOf('.', start)
+            val part = if (dot < 0) {
+                if (start == 0) path else path.substring(start)
+            } else path.substring(start, dot)
             current = when (val value = current) {
                 is JSONObject -> value.opt(part)
                 is JSONArray -> part.toIntOrNull()?.let(value::opt)
-                else -> null
+                else -> return null
             }
+            if (current == null || dot < 0) break
+            start = dot + 1
+            if (start > len) break
         }
         return current.takeUnless { it == JSONObject.NULL }
     }
 
     fun changed(old: JSONObject?, next: JSONObject): Set<String> {
-        if (old == null) return setOf("")
+        if (old == null) return ALL_PATHS
+        if (old === next) return emptySet()
         val paths = mutableSetOf<String>()
         fun visit(a: Any?, b: Any?, path: String) {
             if (a === b) return
             if (a is JSONObject && b is JSONObject) {
-                (a.keys().asSequence().toSet() + b.keys().asSequence().toSet()).forEach { key ->
-                    visit(a.opt(key), b.opt(key), if (path.isEmpty()) key else "$path.$key")
+                val aKeys = a.keys()
+                while (aKeys.hasNext()) {
+                    val key = aKeys.next()
+                    val av = a.opt(key)
+                    val bv = b.opt(key)
+                    if (av !== bv) visit(av, bv, if (path.isEmpty()) key else "$path.$key")
+                }
+                val bKeys = b.keys()
+                while (bKeys.hasNext()) {
+                    val key = bKeys.next()
+                    if (!a.has(key)) visit(null, b.opt(key), if (path.isEmpty()) key else "$path.$key")
                 }
             } else if (a is JSONArray && b is JSONArray && a.length() == b.length()) {
-                for (i in 0 until a.length()) visit(a.opt(i), b.opt(i), "$path.$i")
-            } else if (a != b) paths += path
+                for (i in 0 until a.length()) {
+                    val ai = a.opt(i)
+                    val bi = b.opt(i)
+                    if (ai !== bi) visit(ai, bi, "$path.$i")
+                }
+            } else if (a != b) {
+                paths += path
+            }
         }
         visit(old, next, "")
         return paths

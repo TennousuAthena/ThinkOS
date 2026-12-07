@@ -91,6 +91,10 @@ static uint64_t test_now = UINT64_MAX;
 #endif
 static int root_fd = -1;
 static int state_broken;
+/* Startup recovery and mutations form a single qualification boundary. A build
+ * with real release keys may still serve local setup only on a new board. */
+static int setup_only, sparrow;
+static char spare_serial[65];
 static volatile sig_atomic_t stopping;
 static unsigned copied_files;
 static uint64_t copied_bytes;
@@ -282,15 +286,16 @@ static int root_peer(int fd) {
 #endif
     return uid == 0;
 }
-static int operation_lock(void) {
-    int fd = openat(root_fd, "updater.lock", O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+static int private_lock(const char *name, int flags) {
+    int fd = openat(root_fd, name, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     struct stat s;
     if (fd < 0) return -1;
-    if (fstat(fd, &s) || !S_ISREG(s.st_mode) || s.st_uid != getuid() || (s.st_mode & 0077) || flock(fd, LOCK_EX)) {
+    if (fstat(fd, &s) || !S_ISREG(s.st_mode) || s.st_uid != getuid() || (s.st_mode & 0077) || flock(fd, flags)) {
         close(fd); return -1;
     }
     return fd;
 }
+static int operation_lock(void) { return private_lock("updater.lock", LOCK_EX); }
 static void answer(int fd, const char *value) { (void)write_all(fd, value, strlen(value)); (void)write_all(fd, "\n", 1); }
 struct request { char line[LINE_MAX_BYTES + 1]; int fds[8]; unsigned count; };
 static void close_request(struct request *r) { for (unsigned i = 0; i < r->count; i++) close(r->fds[i]); r->count = 0; }
@@ -743,12 +748,70 @@ static int magisk_enabled(int index) {
     int rc = fstatat(updates, ids[index], &st, AT_SYMLINK_NOFOLLOW), missing = rc && errno == ENOENT;
     close(updates); return missing;
 }
+/* The Sparrow module can run manual-only, automatic (with a measured profile)
+ * or be absent at runtime. Test its actual fixed service, never the rail or an
+ * actuator. Use the same STATUS deadline and authenticate the server peer. */
+static int power_service_live(uint64_t deadline) {
+    struct sockaddr_un address; memset(&address, 0, sizeof(address)); address.sun_family = AF_UNIX;
+    socklen_t length;
+#ifdef UPDATER_HOST_TEST
+    int n = snprintf(address.sun_path, sizeof(address.sun_path), "%s/test-power.sock", root_path);
+    if (n < 0 || (size_t)n >= sizeof(address.sun_path)) return 0;
+    length = sizeof(address);
+#elif defined(__ANDROID__)
+    memcpy(address.sun_path + 1, "thinkos-power", sizeof("thinkos-power") - 1);
+    length = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + sizeof("thinkos-power"));
+#else
+    (void)deadline; return 0;
+#endif
+    uint64_t now = real_mono_ms();
+    if (!now || now >= deadline) return 0;
+    if (deadline - now > 100) deadline = now + 100;
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return 0;
+    int live = 0;
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) || fcntl(fd, F_SETFL, O_NONBLOCK) ||
+        connect(fd, (struct sockaddr *)&address, length)) goto done;
+#ifdef UPDATER_HOST_TEST
+    /* Host fixtures run under a single unprivileged account. */
+    uid_t uid;
+#ifdef __linux__
+    struct ucred cred; socklen_t size = sizeof(cred);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &size) || size != sizeof(cred)) goto done;
+    uid = cred.uid;
+#else
+    gid_t gid;
+    if (getpeereid(fd, &uid, &gid)) goto done;
+#endif
+    if (uid != getuid()) goto done;
+#else
+    if (!root_peer(fd)) goto done;
+#endif
+    if (send(fd, "HELLO\n", 6, 0) != 6) goto done;
+    const char expected[] = "OK thinkos-power 3\n";
+    char reply[sizeof(expected)]; size_t used = 0;
+    while (used < sizeof(expected) - 1) {
+        now = real_mono_ms();
+        if (!now || now >= deadline) goto done;
+        struct pollfd readable = {fd, POLLIN, 0};
+        if (poll(&readable, 1, (int)(deadline - now)) <= 0) goto done;
+        ssize_t count = recv(fd, reply + used, sizeof(reply) - used, 0);
+        if (count <= 0) goto done;
+        used += (size_t)count;
+    }
+    live = used == sizeof(expected) - 1 && !memcmp(reply, expected, used);
+done:
+    close(fd); return live;
+}
 struct component { uint32_t code; int known, active; };
 static struct component observe_component(int index, uint64_t deadline) {
     struct component value = {0, 0, 0}; char apk[PATH_MAX];
     value.known = installed_code(index, &value.code, apk, sizeof(apk), deadline) == 0;
-    if (value.known && value.code)
+    if (value.known && value.code) {
         value.active = index == 2 ? vector_enabled_at(apk, deadline) : magisk_enabled(index);
+        if (value.active && (sparrow || setup_only) && !strcmp(ids[index], "thinkos-power"))
+            value.active = power_service_live(deadline);
+    }
     return value;
 }
 static int read_small(int dir, const char *name, unsigned char *bytes, size_t max, size_t *length) {
@@ -987,6 +1050,45 @@ static int guard_save(struct up_guard_record *record) {
     int rc = write_all(fd, record, sizeof(*record)) || fsync(fd); close(fd);
     return rc || renameat(root_fd, "guard-state.new", root_fd, "guard-state.bin") || fsync(root_fd) ? -1 : 0;
 }
+/* Sparrow enrollment is a local owner operation. Evidence under this already
+ * verified 0700 directory cannot be created by the app or a signed catalog. */
+static int spare_matches(const char *name, const char *expected) {
+    size_t n = strlen(expected);
+    if (!n || n >= sizeof(spare_serial)) return 0;
+    int fd = openat(root_fd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return 0;
+    char value[sizeof(spare_serial)]; struct stat st;
+    int match = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid == getuid() &&
+        !(st.st_mode & 0077) && st.st_size == (off_t)n && !pread_exact(fd, value, n, 0) &&
+        !memcmp(value, expected, n);
+    close(fd); return match;
+}
+static int spare_enrolled(void) {
+    return UP_SYSTEM_KEY_COUNT == 2 && spare_matches("sparrow-spare", spare_serial);
+}
+static int note_spare_early(void) {
+    char boot[40] = {0};
+    if (boot_id(boot)) return -1;
+    unlinkat(root_fd, "sparrow-early.new", 0);
+    int fd = openat(root_fd, "sparrow-early.new", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    int bad = write_all(fd, boot, strlen(boot)) || fsync(fd) ||
+        renameat(root_fd, "sparrow-early.new", root_fd, "sparrow-early") || fsync(root_fd);
+    close(fd); return bad ? -1 : 0;
+}
+static int spare_guard_live(void) {
+    char boot[40] = {0}; struct up_guard_record record; uint64_t health, poll_ms;
+    if (boot_id(boot) || !spare_matches("sparrow-early", boot) || guard_limits(&health, &poll_ms) ||
+        guard_load(&record) || strcmp(record.boot, boot) || !record.boot_completed || record.health_ms != health) return 0;
+    /* The late guard holds this kernel lock while running. A stale file or
+     * a watcher that died after observing boot_completed is insufficient. */
+    int fd = openat(root_fd, "sparrow-watcher.lock", O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return 0;
+    struct stat st;
+    int live = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid == getuid() &&
+        !(st.st_mode & 0077) && flock(fd, LOCK_EX | LOCK_NB) < 0 && errno == EWOULDBLOCK;
+    close(fd); return live;
+}
 static int boot_completed(void) {
     char value[16]; return !setup_property("sys.boot_completed", value, sizeof(value)) && !strcmp(value, "1");
 }
@@ -1088,6 +1190,7 @@ static int guard_run(int early, int once) {
         int lock = operation_lock(); if (lock < 0) return 1;
         char requested[33]; uint64_t poll_ms = 0;
         int rc = load_state() || guard_tick_locked(early, requested, &poll_ms);
+        if (!rc && sparrow && early) rc = note_spare_early();
         close(lock);
         if (rc) return 1;
         if (requested[0] && guard_request(requested)) {
@@ -1157,8 +1260,8 @@ out:
     close(guard);
     return rc;
 }
-static void status(int fd) {
-    char out[3072]; int used = snprintf(out, sizeof(out), "OK {\"protocol\":1,\"keys\":%u,\"transaction\":%s,\"id\":\"%s\",\"phase\":%u,\"result\":%u,\"rollback_attempted\":%s,\"modules\":[", (unsigned)UP_SYSTEM_KEY_COUNT, journal.active ? "true" : "false", journal.transaction, journal.phase, journal.result, journal.rollback_attempted ? "true" : "false");
+static void status(int fd, int transactions) {
+    char out[3072]; int used = snprintf(out, sizeof(out), "OK {\"protocol\":1,\"keys\":%u,\"transaction\":%s,\"id\":\"%s\",\"phase\":%u,\"result\":%u,\"rollback_attempted\":%s,\"modules\":[", transactions ? (unsigned)UP_SYSTEM_KEY_COUNT : 0u, journal.active ? "true" : "false", journal.transaction, journal.phase, journal.result, journal.rollback_attempted ? "true" : "false");
     uint64_t deadline = probe_deadline();
     for (int i = 0; i < MODULES; i++) {
         struct component value = observe_component(i, deadline);
@@ -1174,13 +1277,19 @@ static void serve(int fd) {
     if (r.count != expected) { close_request(&r); answer(fd, "ERR bad-fds"); return; }
     int lock = operation_lock();
     if (lock < 0 || load_state()) { if (lock >= 0) close(lock); close_request(&r); answer(fd, "ERR io"); return; }
+    int enrolled = !setup_only && (!sparrow || spare_enrolled());
+    int transactions = enrolled && (!sparrow || spare_guard_live());
+    /* A guard must still be able to recover an existing failed transaction
+     * when Android never reached boot completion or the watcher just died. */
+    int recover = enrolled && journal.active;
     if (!strcmp(r.line, "HELLO")) answer(fd, "OK thinkos-updater 1");
-    else if (!strcmp(r.line, "STATUS")) status(fd);
-    else if (!strncmp(r.line, "GUARD_ROLLBACK ", 15)) answer(fd, root_peer(fd) ? guard_rollback(r.line + 15) : "ERR denied");
+    else if (!strcmp(r.line, "STATUS")) status(fd, transactions || recover);
+    else if (!strncmp(r.line, "GUARD_ROLLBACK ", 15)) answer(fd, enrolled && root_peer(fd) ? guard_rollback(r.line + 15) : "ERR denied");
     else if (!strcmp(r.line, "DEVICE_OWNER_ON")) answer(fd, "ERR unavailable");
     else if (!strcmp(r.line, "GRANT_LANGUAGE")) answer(fd, connection_alive(fd) ? grant_language() : "ERR cancelled");
     else if (!strncmp(r.line, "SET_TIMEZONE ", 13)) answer(fd, connection_alive(fd) ? set_timezone_request(r.line + 13) : "ERR cancelled");
     else if (strcmp(r.line, "BEGIN") && strcmp(r.line, "STAGE") && strcmp(r.line, "INSTALL_APK") && strcmp(r.line, "REBOOT") && strcmp(r.line, "HEALTHY") && strcmp(r.line, "ROLLBACK")) answer(fd, "ERR unknown");
+    else if (!transactions && !(recover && (!strcmp(r.line, "ROLLBACK") || !strcmp(r.line, "HEALTHY")))) answer(fd, "ERR unavailable");
     else if (UP_SYSTEM_KEY_COUNT < 1 || UP_SYSTEM_KEY_COUNT > 2) answer(fd, "ERR keys-missing");
     else if (state_broken) answer(fd, "ERR io");
     else if (!strcmp(r.line, "BEGIN")) answer(fd, begin_transaction());
@@ -1224,6 +1333,12 @@ int main(int argc, char **argv) {
     int guard_mode = 0;
 #ifdef UPDATER_HOST_TEST
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--setup-only")) { setup_only = 1; continue; }
+        if (!strcmp(argv[i], "--sparrow")) {
+            sparrow = 1;
+            strcpy(spare_serial, "test-spare");
+            continue;
+        }
         if (i + 1 >= argc) { fprintf(stderr, "Missing host-test argument\n"); return 2; }
         const char *a = argv[i], *v = argv[++i];
         if (!strcmp(a, "--root")) root_path = v;
@@ -1249,17 +1364,52 @@ int main(int argc, char **argv) {
     }
 #else
     if (getuid() != 0) return 2;
-    if (argc == 2 && !strcmp(argv[1], "--guard-early")) guard_mode = 1;
+    if (argc == 2 && !strcmp(argv[1], "--check-spare-keys")) return UP_SYSTEM_KEY_COUNT == 2 ? 0 : 1;
+    if (argc == 2 && !strcmp(argv[1], "--setup-only")) setup_only = 1;
+    else if (argc == 2 && !strcmp(argv[1], "--sparrow")) sparrow = 1;
+    else if (argc == 2 && !strcmp(argv[1], "--guard-early")) guard_mode = 1;
     else if (argc == 2 && !strcmp(argv[1], "--guard-watch")) guard_mode = 2;
     else if (argc != 1) return 2;
+#ifdef __ANDROID__
+    char abi[PROP_VALUE_MAX];
+    if (setup_property("ro.product.cpu.abi", abi, sizeof(abi))) return 2;
+    if (strcmp(abi, "armeabi-v7a")) {
+        if (strcmp(abi, "arm64-v8a") || (!sparrow && !guard_mode && !setup_only)) return 2;
+        const char *props[][2] = {
+            {"ro.build.version.sdk", "27"}, {"ro.product.device", "msm8953_64"},
+            {"ro.product.board", "msm8953"}, {"ro.board.platform", "msm8953"},
+            {"ro.build.version.incremental", "SPARROWPRC_USRD_S00147_1809060125_Q_"}
+        };
+        char value[PROP_VALUE_MAX];
+        for (size_t i = 0; i < sizeof(props) / sizeof(props[0]); i++)
+            if (setup_property(props[i][0], value, sizeof(value)) || strcmp(value, props[i][1])) return 2;
+        if (setup_property("ro.product.cpu.abilist32", value, sizeof(value))) return 2;
+        char *save = NULL; int compat = 0;
+        for (char *item = strtok_r(value, ",", &save); item; item = strtok_r(NULL, ",", &save))
+            if (!strcmp(item, "armeabi-v7a")) compat = 1;
+        if (!compat || setup_property("ro.serialno", spare_serial, sizeof(spare_serial))) return 2;
+        sparrow = 1;
+    } else if (sparrow) return 2;
 #endif
+#endif
+    if (setup_only && guard_mode) return 2;
     if (root_path[0] != '/' || strchr(root_path, '\'') || strchr(root_path, '\n')) return 2;
     umask(077);
     if (mkdir(root_path, 0700) && errno != EEXIST) return 1;
     root_fd = open(root_path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW); if (root_fd < 0) return 1;
     struct stat st; if (fstat(root_fd, &st) || st.st_uid != getuid() || (st.st_mode & 0077) || load_state()) { close(root_fd); return 1; }
     signal(SIGPIPE, SIG_IGN); signal(SIGTERM, terminate); signal(SIGINT, terminate);
-    if (guard_mode) { int result = guard_run(guard_mode == 1, guard_mode == 3); close(root_fd); return result; }
+    if (guard_mode) {
+        if (sparrow && !spare_enrolled()) { close(root_fd); return 2; }
+        int witness = -1;
+        if (sparrow && guard_mode != 1) {
+            witness = private_lock("sparrow-watcher.lock", LOCK_EX | LOCK_NB);
+            if (witness < 0) { close(root_fd); return 1; }
+        }
+        int result = guard_run(guard_mode == 1, guard_mode == 3);
+        if (witness >= 0) close(witness);
+        close(root_fd); return result;
+    }
     int server = listener(); if (server < 0) { close(root_fd); return 1; }
     while (!stopping) {
         struct pollfd p = {server, POLLIN, 0}; int ready = poll(&p, 1, 1000);

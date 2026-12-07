@@ -55,7 +55,7 @@ QCA9379（`ath10k_sdio`）、LineageOS 15.1 userdebug、`android.hardware.wifi.d
 |---|---|---|
 | **C0 真机验证**（② 完成，① 部分，③ 未做） | ①Wi-Fi Direct / WFD sink：手工注入 WFD 信息，看设备能否被 Windows 与 Android 手机发现。②延迟：用 TS 流测我们引擎的低延迟档。③iPhone 推非 DRM 的 HLS：AirPlay 视频推送要不要 FairPlay | 三个明确结论，据此决定 C3–C5 |
 | C1 基础设施（**部分**：宿主、会话、设置、`cast` 插件已做；确认页、`tos.cast`、API 8 没做） | `CastHost`、`CastSession`、ADR-031 与 API 8、`tos.cast`、设置 schema、接受策略、唤醒与接管、`cast` 插件骨架、来源地址校验 | 单元测试加脚本模拟发送端：连接、接受、拒绝、停止 |
-| C2 DLNA（**已实现**，见 §9） | SSDP、AVTransport、RenderingControl、ConnectionManager，DIDL 元数据，SetNext 队列，Seek、倍速、音量，换清晰度，字幕 | `tools/cast/dlna_sender.py` 确定性测试；真机用 VLC、Windows“播放到设备”、B 站、优酷、爱奇艺、Emby |
+| C2 DLNA（**已实现**，见 §9） | SSDP、AVTransport、RenderingControl、ConnectionManager，DIDL 元数据，SetNext 队列，Seek、倍速、音量，换清晰度，字幕 | 真机 `tools/tests/cast_dlna_device.py`（§9）；另用 VLC、Windows“播放到设备”、B 站、优酷、爱奇艺、Emby |
 | C3 AirPlay 视频推送（**已实现**，见 §11） | mDNS，配对，`/play`、`/rate`、`/scrub`、`/playback-info` | iPhone 投 HLS 与 MP4（**真机 iPhone 还没测**） |
 | C4 Miracast 镜像（**已实现**，见 §10；系统层模块见 §12） | P2P 与 WFD 会话（M1–M7），RTP 收包，`cast` 来源，低延迟档 | Windows 11 `Win+K` 与 Android 手机，过延迟关口（**真机发送端还没测**） |
 | C5 AirPlay 镜像与音频（**已实现**，见 §15） | FairPlay、镜像、AAC 音频 | iPhone 与 Mac 镜像（**Mac 与 iPhone Air 已连上有画面**，2026-11-02；声音与延迟没有量化） |
@@ -233,7 +233,9 @@ ThinkOS 不只是一个安卓应用，也是一套对安卓的整体改动：需
 - 自愈：wpa_supplicant 重启（开关 Wi-Fi）会丢掉 WFD 元素，Sink 打开时每 5 秒检查一次，掉了就补上；应用每 15 秒也核对一次。守护进程退出时撤销 Sink。
 - 没有这个模块时，应用里什么都不发生（一行日志），设备照常工作（ADR-015）。
 
-**构建与测试**：`system/build.sh` 出 armv7 的模块包 `system/build/thinkos-cast-v1.0.zip`；`system/build.sh --host` 出本机可跑的版本，`python3 -I system/test/test_wfdd.py` 对着假的 wpa_supplicant 跑 18 项。
+模块 `v1.2`（versionCode 3）使用原有 `HELLO thinkos-wfdd 1` 协议，可在 Wi-Fi 关闭时安装。starfire 上的 `SINK_OFF` 会清理周期监听、关闭无线显示并移除 P2P 组，即使守护进程刚刚重启也能撤销残留。SparrowPRC 原厂系统自管 P2P 组和周期监听。模块遇到已有的活动 WFD 广告会让出端点，其余情况下先记录无线显示开关、WFD 元素和设备名。关闭时保留其他应用的改动，异常退出后用私有记录恢复。SparrowPRC 原厂端点已实际完成开启、关闭及上述三项原值比对。真实发送端的发现、配对和音画仍需单独验收。见 [SparrowPRC 实机结果](sparrowprc.md)。
+
+`system/build.sh` 生成 armv7 模块包 `system/build/thinkos-cast-v1.2.zip`。`system/build.sh --host` 生成主机版，`python3 -I system/test/test_wfdd.py` 运行控制接口、异常恢复和原厂状态保留测试。
 
 **安装是人工的一步**：模块会在 `/data/adb/modules` 里留下开机启动的 root 进程，所以它由你来装（`system/install.sh`，或把 zip 放到设备上用 Magisk 装），装完重启；应用里打开“用 Miracast 接收投屏”才会开始广播。本次开发中为了测试，用一个不持久的方式在 `/data/local/tmp` 里跑了同一份程序（重启后消失）。见 `system/README.md`。
 

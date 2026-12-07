@@ -7,18 +7,20 @@ import java.security.MessageDigest
 /** A catalog can only be constructed by authenticating the original bytes with channel keys. */
 internal class UpdateCatalog private constructor(val document: UpdateCatalogDocument, val digest: String,
                                                  private val raw: ByteArray, private val signed: ByteArray) {
-    data class Device(val name: String, val sdk: Int, val versionCode: Int, val signer: String) {
-        init { require(name.isNotBlank() && sdk > 0 && versionCode >= 0 && signer.matches(Regex("[a-f0-9]{64}"))) }
+    data class Device(val name: String?, val sdk: Int, val versionCode: Int, val signer: String) {
+        init { require((name == null || name.isNotBlank()) && sdk > 0 && versionCode >= 0 && signer.matches(Regex("[a-f0-9]{64}"))) }
     }
     enum class Ineligible { DEVICE, SDK, VERSION, SIGNER, BLACKLIST }
 
-    fun ineligible(device: Device): Ineligible? = when {
+    fun incompatible(device: Device): Ineligible? = when {
         device.name !in document.release.device -> Ineligible.DEVICE
         device.sdk != document.release.sdk -> Ineligible.SDK
-        document.release.code <= device.versionCode -> Ineligible.VERSION
         device.signer != document.release.signer -> Ineligible.SIGNER
         else -> null
     }
+
+    fun ineligible(device: Device): Ineligible? = incompatible(device) ?:
+        Ineligible.VERSION.takeIf { document.release.code <= device.versionCode }
 
     /** A missing/untrusted clock disables only this advisory. Expiry never rejects authenticated metadata. */
     fun stale(trustedNowMillis: Long?): Boolean = trustedNowMillis != null && trustedNowMillis >= document.expires

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sparrow-power-calibration.json",
+  "title": "SparrowPowerCalibration",
+  "description": "Owner-reviewed measurements for one Sparrow power rail. No field has a default. Values are not exposed as application or plugin preferences. Voltages must satisfy off_uv < hard_uv < trip_uv < recover_uv.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "target", "firmware", "serial", "rail", "interval_ms", "debounce", "trip_uv", "hard_uv", "recover_uv", "off_uv", "margin_uv", "recover_ms", "hold_ms"],
+  "properties": {
+    "schema": {"type": "integer", "const": 1},
+    "target": {"type": "string", "const": "sparrowprc"},
+    "firmware": {"type": "string", "const": "SPARROWPRC_USRD_S00147_1809060125_Q_"},
+    "serial": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*(?![\\s\\S])", "description": "The measured unit's ro.serialno."},
+    "rail": {"type": "string", "const": "/sys/devices/soc/qpnp-vadc-6/vph_pwr"},
+    "interval_ms": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "Time between voltage samples, in milliseconds."},
+    "debounce": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Consecutive samples below trip_uv required to trigger."},
+    "trip_uv": {"type": "integer", "minimum": 1000000, "maximum": 6000000, "description": "Debounced trigger voltage in microvolts."},
+    "hard_uv": {"type": "integer", "minimum": 1000000, "maximum": 6000000, "description": "Immediate trigger voltage in microvolts."},
+    "recover_uv": {"type": "integer", "minimum": 1000000, "maximum": 6000000, "description": "Voltage threshold for recovery in microvolts."},
+    "off_uv": {"type": "integer", "minimum": 1000000, "maximum": 6000000, "description": "Power-off voltage after triggering, in microvolts."},
+    "margin_uv": {"type": "integer", "minimum": 0, "maximum": 2000000, "description": "Minimum arming headroom over trip_uv, in microvolts."},
+    "recover_ms": {"type": "integer", "minimum": 0, "maximum": 600000, "description": "Required duration above recover_uv, in milliseconds."},
+    "hold_ms": {"type": "integer", "minimum": 1, "maximum": 3600000, "description": "Maximum time waiting for recovery after triggering, in milliseconds."}
+  }
+}

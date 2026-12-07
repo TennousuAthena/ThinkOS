@@ -148,7 +148,7 @@ object ClockStats {
         // How far past the boundary this frame was recorded; the glass shows it about one refresh later.
         val late = WallClock.now() - bucket * period + ClockSchedule.PRESENT_LEAD_MILLIS
         if (state.bucket != Long.MIN_VALUE) {
-            if (bucket - state.bucket > 1) skipped += (bucket - state.bucket - 1).toInt()
+            if (state.period == period && bucket - state.bucket > 1) skipped += (bucket - state.bucket - 1).toInt()
             if (lateness.size < 20_000) lateness += late
             if ((attention == Attention.AWAKE || attention == Attention.ENGAGED) && awakeLateness.size < 20_000) {
                 awakeLateness += late

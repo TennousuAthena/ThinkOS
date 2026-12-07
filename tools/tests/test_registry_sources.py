@@ -1,5 +1,6 @@
 """Registry author-data security tests. Bare fixture objects are never checked out."""
 import argparse
+import atexit
 import base64
 import copy
 import importlib.util
@@ -159,6 +160,9 @@ class RegistrySourceTest(unittest.TestCase):
         self.assertEqual('player',result['metadata']['id']);self.assertEqual('official',result['metadata']['tier'])
 
 
+_SHARED_REGISTRY_MATERIAL = None
+
+
 class RegistryGenerationTest(unittest.TestCase):
     setUp=RegistrySourceTest.setUp
     tearDown=RegistrySourceTest.tearDown
@@ -169,7 +173,13 @@ class RegistryGenerationTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        global _SHARED_REGISTRY_MATERIAL
+        if _SHARED_REGISTRY_MATERIAL is not None:
+            for key, value in _SHARED_REGISTRY_MATERIAL.items():
+                setattr(cls, key, value)
+            return
         cls.material=tempfile.TemporaryDirectory(prefix='thinkos disposable registry signatures ')
+        atexit.register(cls.material.cleanup)
         cls.keydir=Path(cls.material.name).resolve();cls.compiler=source_tool.trusted_luac(cls.keydir)
         cls.password='disposable registry fixture passphrase'
         cls.environment=release_tools.secret_environment(cls.password)
@@ -186,9 +196,15 @@ class RegistryGenerationTest(unittest.TestCase):
                                     '-pubout','-outform','DER'],env=cls.environment,check=True,capture_output=True,stdin=subprocess.DEVNULL).stdout
                 cls.keyring[role][slot]=release_tools.public_key(role+'-'+slot,raw)
         cls.public=cls.keydir/'public.json';cls.public.write_bytes(release_tools.json_bytes(cls.keyring))
+        _SHARED_REGISTRY_MATERIAL = {
+            name: getattr(cls, name)
+            for name in ('material', 'keydir', 'compiler', 'password', 'environment', 'keyring', 'public')
+        }
 
     @classmethod
-    def tearDownClass(cls): cls.material.cleanup()
+    def tearDownClass(cls):
+        # Shared process-scoped disposable material is cleaned up via atexit.
+        pass
 
     def build(self,tag='v1.0.0',previous=None,approvals=None):
         number=len(list(self.work.glob('distribution-*')))+1

@@ -62,6 +62,8 @@ tools/release.sh prepare \
 
 首次签名通道才使用显式 `--bootstrap-code`。后续改用 `--previous-catalog /absolute/path/beta.json`，要求相邻 `.sig` 用 APK 信任的通道钥匙验签通过，通道相同、新 code 和 seq 都增加。可重复 `--url-base` 提供最多八个 HTTPS 下载候选；默认用 active 钥匙，轮换时显式 `--slot backup`。
 
+签名目录的 `release.device` 适用于本次 APK 和所列全部模块。默认目标仍为 `starfire`。只面向 Sparrow 的包使用 `--target-device sparrowprc`；同一套附件完成双机验收后，同时传 `--target-device starfire --target-device sparrowprc`。已有的稳定目录保留原签名。[Sparrow 验收记录](../docs/sparrowprc.md)
+
 流程包含主机单测、Lua、契约 Go、系统层测试、插件和字符串检查、debug/release 构建、正式签名及纯 armv7/API27 核对。Go 仅现有契约测试，不启动或实现 Server。它核对 LIC-04 附件的内容、哈希和源码目录，再通过 `git archive` 生成对应提交的完整 ThinkOS 源码包。LIC-04 尚未准备好时，由所有者先按 `tools/archive_ffmpeg_source.sh --offline` 从本地缓存重建，不自动联网拉取源码。
 
 默认不操作设备。只有明确指定 `--smoke-serial HUA0BWUT` 才调用已有 release 冒烟驱动：需要设备当前已经安装同版本、同正式证书的 debug 包，替换成 release 验证后恢复该 debug 包；不会卸载、改变设备管理或安装系统模块。省略冒烟会明确记为未验证，不会报告完整发布验收成功。该驱动与此工具不包含冷启动性能、10 分钟性能或物理断电验收。

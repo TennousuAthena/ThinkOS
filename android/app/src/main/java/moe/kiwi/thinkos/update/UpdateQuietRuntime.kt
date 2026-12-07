@@ -36,7 +36,7 @@ internal class UpdateQuietRuntime(
         if (started) return
         started = true
         scope.launch {
-            combine(states, environment, touches(), store.state, changes) { _, _, _, _, _ -> Unit }.collectLatest {
+            combine(states, environment, touches(), store.state.map { it.attention }.distinctUntilChanged(), changes) { _, _, _, _, _ -> Unit }.collectLatest {
                 observe()
                 output.value = false
                 if (!waiting()) return@collectLatest

@@ -31,12 +31,9 @@ internal class IconView(context: Context, private val tileGlyph: Boolean = false
             if (repaint) tint()
         }
 
-    var name = "sun"
+    var name = ""
         set(value) {
-            if (field == value) {
-                if (mask == null && value.isNotEmpty()) rebuild()
-                return
-            }
+            if (field == value) return
             field = value
             contentDescription = value
             rebuild()
@@ -48,22 +45,30 @@ internal class IconView(context: Context, private val tileGlyph: Boolean = false
         private set
 
     private val layerPaint = Paint()
+    private val staticPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE }
+    private val staticRect = RectF()
+    private var staticGlyph: android.graphics.drawable.Drawable? = null
+    private var staticMaskKey: String? = null
     private var mask: Mask? = null
-    private val viewport =
-        object : ViewGroup(context) {
-            override fun onMeasure(w: Int, h: Int) {
-                val n = MeasureSpec.getSize(w)
-                for (i in 0 until childCount) getChildAt(i).measure(w, w)
-                setMeasuredDimension(n, n)
-            }
+    private var viewport: ViewGroup? = null
 
-            override fun onLayout(c: Boolean, l: Int, t: Int, r: Int, b: Int) {
-                for (i in 0 until childCount) {
-                    val child = getChildAt(i)
-                    child.layout(0, 0, child.measuredWidth, child.measuredHeight)
-                }
+    private fun ensureViewport(): ViewGroup = viewport ?: object : ViewGroup(context) {
+        override fun onMeasure(w: Int, h: Int) {
+            val n = MeasureSpec.getSize(w)
+            for (i in 0 until childCount) getChildAt(i).measure(w, w)
+            setMeasuredDimension(n, n)
+        }
+
+        override fun onLayout(c: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                child.layout(0, 0, child.measuredWidth, child.measuredHeight)
             }
         }
+    }.also {
+        viewport = it
+        addView(it)
+    }
 
     private inner class Mask(val key: String) : View(context) {
         private val brush =
@@ -88,28 +93,81 @@ internal class IconView(context: Context, private val tileGlyph: Boolean = false
 
     init {
         clipChildren = true
-        addView(viewport)
-        if (!tileGlyph) rebuild()
+        setWillNotDraw(true)
     }
 
     private fun rebuild() {
-        viewport.removeAllViews()
         // A name nobody knows shows the question mark, never nothing: an unknown condition must not look like a clear sky.
         val key = when {
             name.isEmpty() -> null
             Glyphs.has(name) || name in drawnNames || name.startsWith("moon-phase-") -> name
             else -> "unknown"
         }
-        mask = key?.let { Mask(it).also(viewport::addView) }
+        val animated = key != null && key in animatedWeatherNames
+        if (animated) {
+            staticGlyph = null
+            staticMaskKey = null
+            setWillNotDraw(true)
+            val vp = ensureViewport()
+            vp.removeAllViews()
+            mask = Mask(key!!).also(vp::addView)
+            tint()
+            position()
+            requestLayout()
+            return
+        }
+        if (mask != null) {
+            viewport?.removeAllViews()
+            mask = null
+            animating = false
+            if (clipBounds != null) clipBounds = null
+        }
+        if (key == null) {
+            staticGlyph = null
+            staticMaskKey = null
+            setWillNotDraw(true)
+            invalidate()
+            return
+        }
+        val glyph = Glyphs.drawable(context, key)
+        staticGlyph = glyph
+        staticMaskKey = if (glyph == null) (if (tileGlyph) "metro:$key" else key) else null
+        setWillNotDraw(false)
         tint()
-        position()
-        requestLayout()
+        updateStaticBounds()
+        invalidate()
+    }
+
+    private fun updateStaticBounds() {
+        val n = min(width, height)
+        if (n <= 0) return
+        val x = (width - n) / 2
+        val y = (height - n) / 2
+        staticGlyph?.setBounds(x, y, x + n, y + n)
+        staticRect.set(x.toFloat(), y.toFloat(), (x + n).toFloat(), (y + n).toFloat())
     }
 
     private fun tint() {
-        val shown = mask ?: return
-        layerPaint.colorFilter = PorterDuffColorFilter(palette.accent, PorterDuff.Mode.SRC_IN)
-        shown.setLayerPaint(layerPaint)
+        val filter = PorterDuffColorFilter(palette.accent, PorterDuff.Mode.SRC_IN)
+        mask?.let { shown ->
+            layerPaint.colorFilter = filter
+            shown.setLayerPaint(layerPaint)
+        }
+        staticGlyph?.setTint(palette.accent)
+        staticPaint.colorFilter = filter
+        if (staticGlyph != null || staticMaskKey != null) invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val n = min(width, height)
+        if (n <= 0) return
+        val glyph = staticGlyph
+        if (glyph != null) {
+            glyph.draw(canvas)
+            return
+        }
+        val maskKey = staticMaskKey ?: return
+        canvas.drawBitmap(IconArt.mask(maskKey), null, staticRect, staticPaint)
     }
 
     private fun position() {
@@ -128,9 +186,9 @@ internal class IconView(context: Context, private val tileGlyph: Boolean = false
 
     fun tick(now: Long, attention: Attention) {
         val active =
-            name in weatherNames &&
-                name != "clear-night" &&
-                attention in setOf(Attention.AWAKE, Attention.ENGAGED) &&
+            mask != null &&
+                name in animatedWeatherNames &&
+                (attention == Attention.AWAKE || attention == Attention.ENGAGED) &&
                 ValueAnimator.areAnimatorsEnabled()
         if (active && animating && now - previous < 1000L / 30) return
         if (active && animating && previous != 0L)
@@ -143,11 +201,13 @@ internal class IconView(context: Context, private val tileGlyph: Boolean = false
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
         val height = MeasureSpec.getSize(h)
-        val n = min(width, height)
-        viewport.measure(
-            MeasureSpec.makeMeasureSpec(n, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(n, MeasureSpec.EXACTLY),
-        )
+        viewport?.let { vp ->
+            val n = min(width, height)
+            vp.measure(
+                MeasureSpec.makeMeasureSpec(n, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(n, MeasureSpec.EXACTLY),
+            )
+        }
         setMeasuredDimension(width, height)
     }
 
@@ -155,9 +215,12 @@ internal class IconView(context: Context, private val tileGlyph: Boolean = false
         val n = min(width, height)
         val x = (width - n) / 2
         val y = (height - n) / 2
-        viewport.layout(x, y, x + n, y + n)
-        clipBounds = Rect(x, y, x + n, y + n)
-        position()
+        viewport?.let { vp ->
+            vp.layout(x, y, x + n, y + n)
+            clipBounds = Rect(x, y, x + n, y + n)
+            position()
+        }
+        updateStaticBounds()
     }
 
     companion object {
@@ -175,6 +238,7 @@ internal class IconView(context: Context, private val tileGlyph: Boolean = false
                 "snow",
                 "thunder",
             )
+        private val animatedWeatherNames = weatherNames - "clear-night"
         /** The names still drawn in code ([IconArt]). Every other name comes from Iconfont ([Glyphs]). */
         val drawnNames =
             setOf(

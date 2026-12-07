@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """wfdd against a fake wpa_supplicant, on this machine.   python3 system/test/test_wfdd.py   (builds with system/build.sh --host first)"""
 import os
+from pathlib import Path
 import socket
 import subprocess
 import sys
@@ -34,7 +35,10 @@ def ask(path, line, raw=None, timeout=5):
 
 class Daemon(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix='wfdd-')
+        temp = tempfile.TemporaryDirectory(prefix='wfdd-')
+        self.addCleanup(temp.cleanup)
+        self.dir = temp.name
+        self.state = Path(self.dir) / 'private'
         self.wpa = FakeWpa(self.dir).start()
         self.sock = os.path.join(self.dir, 'wfdd.sock')
         self.packages = os.path.join(self.dir, 'packages.list')
@@ -45,6 +49,8 @@ class Daemon(unittest.TestCase):
         with open(self.packages, 'w') as f: f.write(text)
 
     def start_daemon(self, extra, check=1):
+        if hasattr(self, 'proc') and self.proc.poll() is not None:
+            self.proc.stderr.close()
         self.proc = subprocess.Popen([BINARY, '--listen', self.sock, '--wpa-socket', self.wpa.path, '--wpa-uid', '-1',
                                       '--packages-list', self.packages, '--check', str(check)] + extra,
                                      stderr=subprocess.PIPE)
@@ -59,11 +65,156 @@ class Daemon(unittest.TestCase):
         if self.proc.poll() is None:
             self.proc.terminate()
             self.proc.wait(5)
+        self.proc.stderr.close()
         self.wpa.stop()
+
+    def restart(self, shared=False):
+        self.proc.kill()
+        self.proc.wait(5)
+        if os.path.exists(self.sock):
+            os.unlink(self.sock)
+        args = ['--allow-uid', str(os.getuid())]
+        if shared:
+            args += ['--shared-state', str(self.state)]
+        self.start_daemon(args)
+
+    def eventually(self, predicate, timeout=5):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            time.sleep(0.05)
+        self.assertTrue(predicate())
 
     def test_hello_and_idle_status(self):
         self.assertEqual(ask(self.sock, 'HELLO'), 'OK thinkos-wfdd 1')
         self.assertEqual(ask(self.sock, 'STATUS'), 'OK sink=off port=0 wpa=up wfd=- name=')
+
+    def test_starfire_can_revoke_after_an_unclean_daemon_restart(self):
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'OK')
+        self.restart()
+        self.wpa.log.clear()
+        self.wpa.groups.add('p2p-wlan0-0')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'OK')
+        self.assertEqual(self.wpa.log, ['P2P_EXT_LISTEN', 'SET wifi_display 0', 'P2P_GROUP_REMOVE *'])
+        self.assertEqual(self.wpa.wifi_display, '0')
+        self.assertFalse(self.wpa.groups)
+
+    def test_shared_idle_and_active_leave_factory_display_and_foreign_group_intact(self):
+        self.restart(shared=True)
+        self.wpa.wifi_display = '1'
+        self.wpa.ext_listen = (300, 1000)
+        self.wpa.groups.add('p2p-wlan0-7')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'OK')
+        self.assertEqual(self.wpa.log, [])
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'OK')
+        self.assertEqual(self.wpa.subelem, '000600111c440032')
+        self.assertEqual(self.wpa.device_name, 'ThinkOS')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'OK')
+        self.assertEqual((self.wpa.wifi_display, self.wpa.subelem, self.wpa.device_name), ('1', '', 'Android_test'))
+        self.assertEqual(self.wpa.groups, {'p2p-wlan0-7'})
+        self.assertEqual(self.wpa.ext_listen, (300, 1000))
+        self.assertFalse(any(c.startswith(('P2P_', 'SET wifi_display')) for c in self.wpa.log))
+        self.assertFalse((self.state / 'lease').exists())
+
+    def test_shared_reconfiguration_and_daemon_exit_restore_original_nonempty_element(self):
+        self.restart(shared=True)
+        self.wpa.subelem = '0006001111110001'
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 First'), 'OK')
+        self.assertEqual(ask(self.sock, 'SINK_ON 8000 Second'), 'OK')
+        self.assertEqual((self.wpa.subelem, self.wpa.device_name), ('000600111f400032', 'Second'))
+        self.proc.terminate()
+        self.proc.wait(5)
+        self.assertEqual((self.wpa.wifi_display, self.wpa.subelem, self.wpa.device_name),
+                         ('0', '0006001111110001', 'Android_test'))
+        self.assertFalse((self.state / 'lease').exists())
+
+    def test_shared_crash_recovers_the_original_fields_before_next_request(self):
+        self.restart(shared=True)
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'OK')
+        self.assertTrue((self.state / 'lease').exists())
+        self.restart(shared=True)
+        self.assertEqual(ask(self.sock, 'STATUS'), 'OK sink=off port=0 wpa=up wfd=- name=')
+        self.assertEqual((self.wpa.wifi_display, self.wpa.device_name), ('0', 'Android_test'))
+        self.assertFalse((self.state / 'lease').exists())
+
+    def test_shared_partial_application_returns_every_owned_field(self):
+        self.restart(shared=True)
+        self.wpa.refuse.add('SET device_name')
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'ERR wpa-refused')
+        self.assertEqual(self.wpa.wifi_display, '1')
+        self.assertEqual(self.wpa.subelem, '000600111c440032')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'OK')
+        self.assertEqual((self.wpa.wifi_display, self.wpa.subelem, self.wpa.device_name), ('0', '', 'Android_test'))
+
+    def test_shared_interrupted_restore_survives_daemon_restart_and_foreign_rename(self):
+        self.restart(shared=True)
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'OK')
+        self.wpa.refuse.add('WFD_SUBELEM_SET')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'ERR wpa-refused')
+        self.assertTrue((self.state / 'lease').exists())
+        self.assertEqual(self.wpa.device_name, 'Android_test')
+        self.wpa.device_name = 'New factory name'
+        self.restart(shared=True)
+        self.wpa.refuse.clear()
+        self.eventually(lambda: not (self.state / 'lease').exists())
+        self.assertEqual((self.wpa.wifi_display, self.wpa.subelem, self.wpa.device_name),
+                         ('0', '', 'New factory name'))
+
+    def test_shared_corrupt_lease_is_preserved_without_writes(self):
+        self.restart(shared=True)
+        record = self.state / 'lease'
+        record.write_bytes(b'incomplete')
+        record.chmod(0o600)
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'ERR wpa-refused')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'ERR wpa-refused')
+        self.assertEqual(self.wpa.log, [])
+        self.assertEqual(record.read_bytes(), b'incomplete')
+
+    def test_shared_replaced_endpoint_captures_its_own_factory_baseline(self):
+        self.restart(shared=True)
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'OK')
+        self.wpa.stop()
+        self.wpa = FakeWpa(self.dir)
+        self.wpa.wifi_display = '1'
+        self.wpa.device_name = 'Replacement'
+        self.wpa.start()
+        self.eventually(lambda: self.wpa.device_name == 'ThinkOS')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'OK')
+        self.assertEqual((self.wpa.wifi_display, self.wpa.subelem, self.wpa.device_name),
+                         ('1', '', 'Replacement'))
+        self.assertNotIn('SET wifi_display 0', self.wpa.log)
+
+    def test_shared_abandons_advertisement_if_foreign_owner_takes_over(self):
+        self.restart(shared=True)
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'OK')
+        self.wpa.subelem = '0006000112340010'
+        self.wpa.device_name = 'Other'
+        self.eventually(lambda: not (self.state / 'lease').exists())
+        self.assertIn('sink=off', ask(self.sock, 'STATUS'))
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'ERR wpa-refused')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'OK')
+        self.assertEqual((self.wpa.wifi_display, self.wpa.subelem, self.wpa.device_name),
+                         ('1', '0006000112340010', 'Other'))
+
+    def test_shared_leaves_an_existing_foreign_wfd_advertisement_in_place(self):
+        self.restart(shared=True)
+        self.wpa.wifi_display, self.wpa.subelem = '1', '0006000112340010'
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'ERR wpa-refused')
+        self.assertEqual(ask(self.sock, 'SINK_OFF'), 'OK')
+        self.assertFalse(any(c.startswith(('SET ', 'WFD_SUBELEM_SET', 'P2P_')) for c in self.wpa.log))
+        self.assertFalse((self.state / 'lease').exists())
+        self.wpa.subelem = ''
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'OK')
+        self.assertEqual(self.wpa.device_name, 'ThinkOS')
+
+    def test_shared_requires_readable_valid_settings_at_runtime(self):
+        self.restart(shared=True)
+        self.wpa.subelem = 'FAIL'
+        self.assertIn('wpa=down', ask(self.sock, 'STATUS'))
+        self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS'), 'ERR wpa-refused')
+        self.assertFalse(any(c.startswith(('SET ', 'WFD_SUBELEM_SET', 'P2P_')) for c in self.wpa.log))
+        self.assertFalse((self.state / 'lease').exists())
 
     def test_sink_on_sets_exactly_what_it_should(self):
         self.assertEqual(ask(self.sock, 'SINK_ON 7236 ThinkOS Cast'), 'OK')

@@ -35,16 +35,15 @@ data class ClockZone(val id: String, val label: String? = null)
  */
 class ClockView(context: Context, private val declaration: JSONObject, private val compact: Boolean) : View(context), ClockTicker.Listener {
     var palette = Palette.DARK
-        set(value) { if (field != value) { field = value; dialTint.colorFilter = PorterDuffColorFilter(value.secondary, PorterDuff.Mode.SRC_IN); invalidate() } }
+        set(value) { if (field != value) { field = value; dialTint.color = value.secondary; invalidate() } }
     var clockStyle = "digital"
-        set(value) { if (field != value) { field = value; lastBucket = -1; dialCache = null; updatePulse(); invalidate() } }
+        set(value) { if (field != value) { field = value; lastBucket = -1; updatePulse(); ClockTicker.rearm(); invalidate() } }
 
     private val dp = resources.displayMetrics.density
-    private val dialTint = Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = PorterDuffColorFilter(palette.secondary, PorterDuff.Mode.SRC_IN) }
-    private var dialCache: Bitmap? = null
+    private val dialTint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = palette.secondary }
     private val pulse = PropertyBreath(this, .82f)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); fontFeatureSettings = "tnum" }
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = PageTypefaces.light; fontFeatureSettings = "tnum" }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = PageTypefaces.regular }
     private val photoOutline = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private var now = WallClock.now()
@@ -74,7 +73,7 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
     private var rollStart = 0L
     private var rollMode = "roll"
 
-    init { setLayerType(LAYER_TYPE_HARDWARE, null); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
     fun setFormat(spec: String) {
         val next = spec.ifBlank { "@time" }
@@ -86,7 +85,6 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
     fun setZones(next: List<ClockZone>) {
         if (next == zones) return
         zones = next
-        dialCache = null
         lastBucket = -1
         invalidate()
     }
@@ -94,7 +92,6 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
     /** Call when the system locale or 12/24-hour switch may have changed. */
     fun refreshLocale() {
         layout = TimeLayout.parse(Formats.pattern(formatSpec))
-        dialCache = null
         lastBucket = -1
         invalidate()
     }
@@ -102,6 +99,7 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
     /** How often what this face shows changes. */
     override val periodMillis: Long get() = when {
         attention == Attention.ASLEEP -> 60_000L
+        clockStyle == "world" -> 60_000L
         clockStyle == "analog" || clockStyle == "float" -> 1_000L
         layout.second != null -> 1_000L
         else -> 60_000L
@@ -158,6 +156,8 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
     private fun updatePulse() {
         val active = isShown && windowVisibility == VISIBLE && isAttachedToWindow && clockStyle == "digital" &&
             (attention == Attention.AWAKE || attention == Attention.ENGAGED) && android.animation.ValueAnimator.areAnimatorsEnabled()
+        val desiredLayer = if (active) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE
+        if (layerType != desiredLayer) setLayerType(desiredLayer, null)
         if (active) pulse.start()
         else {
             pulse.stop()
@@ -176,8 +176,12 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
         }
         updatePulse()
     }
-    override fun onDetachedFromWindow() { ClockTicker.remove(this); pulse.stop(); super.onDetachedFromWindow() }
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { dialCache = null }
+    override fun onDetachedFromWindow() {
+        ClockTicker.remove(this)
+        pulse.stop()
+        if (layerType != LAYER_TYPE_NONE) setLayerType(LAYER_TYPE_NONE, null)
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -331,25 +335,13 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
         canvas.drawCircle(cx, cy, r * .04f, paint)
     }
 
-    private fun drawDial(canvas: Canvas, cx: Float, cy: Float, r: Float) {
-        line.color = Color.WHITE; line.alpha = 60; line.strokeWidth = dp * 1.4f
-        canvas.drawCircle(cx, cy, r, line)
-        for (i in 0..59) {
-            val a = i * Math.PI / 30 - Math.PI / 2
-            val length = if (i % 5 == 0) r * .11 else r * .04
-            line.color = Color.WHITE; line.alpha = if (i % 5 == 0) 170 else 60
-            canvas.drawLine((cx + cos(a) * (r - length)).toFloat(), (cy + sin(a) * (r - length)).toFloat(), (cx + cos(a) * r * .96).toFloat(), (cy + sin(a) * r * .96).toFloat(), line)
-        }
+    private fun drawDialStamp(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        val stamp = DialStampCache.get(r, dp) ?: return
+        canvas.drawBitmap(stamp, cx - stamp.width / 2f, cy - stamp.height / 2f, dialTint)
     }
 
     private fun cachedDial(canvas: Canvas) {
-        var bitmap = dialCache
-        if (bitmap == null && width > 0 && height > 0) {
-            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            drawDial(Canvas(bitmap), width / 2f, height / 2f, min(width, height) * .44f)
-            dialCache = bitmap
-        }
-        bitmap?.let { canvas.drawBitmap(it, 0f, 0f, dialTint) }
+        if (width > 0 && height > 0) drawDialStamp(canvas, width / 2f, height / 2f, min(width, height) * .44f)
     }
 
     private fun solar(canvas: Canvas) {
@@ -377,14 +369,7 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
         val cellW = width.toFloat() / columns
         val cellH = height.toFloat() / rows
         val radius = min(cellW * .33f, cellH * .24f)
-        var bitmap = dialCache
-        if (bitmap == null) {
-            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val face = Canvas(bitmap)
-            for (i in shown.indices) drawDial(face, (i % columns + .5f) * cellW, (i / columns + .36f) * cellH, radius)
-            dialCache = bitmap
-        }
-        canvas.drawBitmap(bitmap, 0f, 0f, dialTint)
+        for (i in shown.indices) drawDialStamp(canvas, (i % columns + .5f) * cellW, (i / columns + .36f) * cellH, radius)
         val home = Zones.home()
         val locale = Locale.getDefault()
         val density = resources.displayMetrics.scaledDensity
@@ -411,4 +396,47 @@ class ClockView(context: Context, private val declaration: JSONObject, private v
     }
 
     companion object { private const val SYNCED_AFTER = 1_577_836_800_000L } // 2020-01-01, see known issue #2.
+}
+
+/** Tiny bounded ALPHA_8 dial stamps shared across analog & world clocks (replaces full-screen 1 MB caches). */
+private object DialStampCache {
+    private data class Key(val radiusPx: Int, val densityBits: Int)
+    private val cache = object : LinkedHashMap<Key, Bitmap>(8, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, Bitmap>?) = size > 6
+    }
+
+    fun get(radius: Float, dp: Float): Bitmap? {
+        val rInt = radius.roundToInt()
+        if (rInt <= 0) return null
+        val key = Key(rInt, dp.toBits())
+        cache[key]?.let { return it }
+        val stroke = dp * 1.4f
+        val pad = ceil(stroke + 2f).toInt()
+        val size = (rInt + pad) * 2
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ALPHA_8).apply { density = Bitmap.DENSITY_NONE }
+        val canvas = Canvas(bitmap)
+        val cx = size / 2f
+        val cy = size / 2f
+        val r = rInt.toFloat()
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = stroke
+            color = Color.WHITE
+            alpha = 60
+        }
+        canvas.drawCircle(cx, cy, r, line)
+        val cosTable = AeroClockView.DIAL_COS
+        val sinTable = AeroClockView.DIAL_SIN
+        for (i in 0..59) {
+            val major = i % 5 == 0
+            val inner = r - (if (major) r * .11f else r * .04f)
+            val outer = r * .96f
+            line.alpha = if (major) 170 else 60
+            canvas.drawLine(cx + cosTable[i] * inner, cy + sinTable[i] * inner, cx + cosTable[i] * outer, cy + sinTable[i] * outer, line)
+        }
+        bitmap.prepareToDraw()
+        cache[key] = bitmap
+        return bitmap
+    }
 }

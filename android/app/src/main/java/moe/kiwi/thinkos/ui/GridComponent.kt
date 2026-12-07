@@ -31,6 +31,7 @@ internal class GridComponent(
     override val handlesTap: Boolean get() = true
     private val dp = resources.displayMetrics.density
     private var palette = Palette.DARK
+    private var colorsApplied = false
     private var snapshot = JSONObject()
     private var items = JSONArray()
     private var variant = ""
@@ -42,6 +43,7 @@ internal class GridComponent(
     private val titleTemplate = Binding.compile(item.optString("title"))
     private val iconTemplate = Binding.compile(item.optString("icon"))
     private val imageTemplate = Binding.compile(item.optString("image"))
+    private val gridImageDef = JSONObject().put("type", "image").put("src", "{{gridImage}}").put("fit", "contain")
     private val cells = object : BaseAdapter() {
         override fun getCount() = items.length()
         override fun getItem(position: Int): Any = items.opt(position) ?: JSONObject.NULL
@@ -84,7 +86,7 @@ internal class GridComponent(
                 canceledDrag = true
             }
             return true
-        } else if (event.actionMasked in setOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL) && canceledDrag) {
+        } else if ((event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) && canceledDrag) {
             canceledDrag = false
             return true
         }
@@ -97,7 +99,12 @@ internal class GridComponent(
         cells.notifyDataSetChanged()
     }
 
-    override fun colors(value: Palette) { palette = value; cells.notifyDataSetChanged() }
+    override fun colors(value: Palette) {
+        if (colorsApplied && palette == value) return
+        colorsApplied = true
+        palette = value
+        if (items.length() > 0) cells.notifyDataSetChanged()
+    }
     override fun active(value: Boolean) {
         imagesActive = value
         for (index in 0 until childCount) (getChildAt(index) as? Cell)?.active(value)
@@ -113,6 +120,7 @@ internal class GridComponent(
         }
         private var image: RenderComponent? = null
         private var source = ""
+        private var cellPalette: Palette? = null
 
         init {
             orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
@@ -128,8 +136,12 @@ internal class GridComponent(
         }
 
         fun bind(item: JSONObject) {
-            title.text = titleTemplate.render(snapshot, variant, strings, item)
-            title.setTextColor(palette.primary); contentDescription = title.text
+            val label = titleTemplate.render(snapshot, variant, strings, item)
+            if (title.text.toString() != label) {
+                title.text = label
+                contentDescription = label
+            }
+            title.setTextColor(palette.primary)
             icon.name = iconTemplate.render(snapshot, variant, strings, item); icon.palette = palette
             val next = imageTemplate.render(snapshot, variant, strings, item)
             // A recycled cell must not show another app's pixels while a new request is pending.
@@ -137,7 +149,7 @@ internal class GridComponent(
                 image?.active(false); imageBox.removeAllViews(); image = null; source = next
             }
             if (source.isNotBlank()) {
-                if (image == null) image = images?.invoke(JSONObject().put("type", "image").put("src", "{{gridImage}}").put("fit", "contain"))?.also {
+                if (image == null) image = images?.invoke(gridImageDef)?.also {
                     imageBox.addView(it.view, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
                 }
                 image?.bind(JSONObject().put("gridImage", source), variant, strings)
@@ -145,7 +157,10 @@ internal class GridComponent(
             }
             imageBox.visibility = if (image == null) GONE else VISIBLE
             icon.visibility = if (image != null || icon.name.isBlank()) GONE else VISIBLE
-            background = RippleDrawable(ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x26000000), null, ColorDrawable(Color.BLACK))
+            if (cellPalette != palette) {
+                cellPalette = palette
+                background = RippleDrawable(ColorStateList.valueOf((palette.accent and 0x00ffffff) or 0x26000000), null, ColorDrawable(Color.BLACK))
+            }
         }
 
         fun active(value: Boolean) { image?.active(value) }

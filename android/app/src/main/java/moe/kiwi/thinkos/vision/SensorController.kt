@@ -137,17 +137,23 @@ class SensorController(
         if (value != null) debugPresence(value)
     }
     var debugTouchCount = 0L; private set
+    private var lastTouchAt = Long.MIN_VALUE
     fun touch(fromStage: Boolean = false) {
         if (fromStage) moe.kiwi.thinkos.perf.InputTrace.touchEntry()
         if (Looper.myLooper() != handler.looper) { handler.post { touch(fromStage) }; return }
+        val releaseHeld = BuildConfig.DEBUG && fromStage && releaseAttentionOnTouch
         if (BuildConfig.DEBUG) {
             debugTouchCount++
-            if (fromStage && releaseAttentionOnTouch) {
+            if (releaseHeld) {
                 heldAttention = null
                 releaseAttentionOnTouch = false
             }
         }
         val now = SystemClock.elapsedRealtime()
+        // Activity.dispatchTouchEvent and ThinkStage.beginTouch both report the same ACTION_DOWN.
+        // Skip the duplicate evaluation when it lands within the same frame unless attention release changed state.
+        if (fromStage && !releaseHeld && lastTouchAt != Long.MIN_VALUE && now - lastTouchAt < 16L) return
+        lastTouchAt = now
         attention.touch(now); touchUpdates.value = now; evaluate(touched = true)
     }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -186,7 +192,9 @@ class SensorController(
         // redshift rendering, never a 0-brightness or system-screen-off request.
         val nextTheme = heldTheme ?: if (nextMode == Mode.DAY) dayTheme else Theme.NIGHT
         val old = store.current
-        store.update { it.copy(attention = level, theme = nextTheme, mode = nextMode) }
+        if (old.attention != level || old.theme != nextTheme || old.mode != nextMode) {
+            store.update { it.copy(attention = level, theme = nextTheme, mode = nextMode) }
+        }
         if (old.mode != nextMode) {
             // Gates read the new state before effects pause media/end casting.
             onModeChanged(nextMode)

@@ -3,7 +3,9 @@ package moe.kiwi.thinkos.i18n
 import org.json.JSONObject
 import java.io.File
 import java.text.NumberFormat
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A plugin's translated strings: `i18n/<table>.json`, flat `{"key": "text"}`.
@@ -12,8 +14,42 @@ import java.util.Locale
  *  - `{name}` placeholders are replaced; numbers are formatted for the locale (digits, separators)
  *  - plural forms are `key.one`, `key.few`, … with `key.other` as the required fallback
  */
-class StringTable(private val tables: Map<String, Map<String, String>>) {
-    val languages: Set<String> get() = tables.keys
+class StringTable private constructor(
+    initial: Map<String, Map<String, String>>,
+    private val sources: Map<String, File>,
+) {
+    constructor(tables: Map<String, Map<String, String>>) : this(tables, emptyMap())
+
+    private val cache = ConcurrentHashMap<String, Map<String, String>>(initial)
+
+    val languages: Set<String>
+        get() {
+            if (sources.isEmpty()) return cache.keys
+            val valid = LinkedHashSet<String>()
+            for (name in sources.keys) {
+                if (tableFor(name) != null) valid.add(name)
+            }
+            for ((name, table) in cache) {
+                if (table !== INVALID) valid.add(name)
+            }
+            return valid
+        }
+
+    internal fun loadedFileCount(): Int = cache.values.count { it !== INVALID }
+
+    private fun tableFor(name: String): Map<String, String>? {
+        cache[name]?.let { return if (it === INVALID) null else it }
+        val file = sources[name] ?: return null
+        val parsed = try {
+            if (file.length() > MAX_FILE_BYTES) null else parse(file.readText())
+        } catch (_: Exception) {
+            null
+        }
+        val stored = parsed ?: INVALID
+        val existing = cache.putIfAbsent(name, stored) ?: stored
+        return if (existing === INVALID) null else existing
+    }
+
     // NumberFormat is expensive on API 27 and is not thread-safe. Keep one per calling
     // thread and replace it when the locale changes; string-only arguments need none.
     private val numberFormat = ThreadLocal<Pair<Locale, NumberFormat>>()
@@ -26,11 +62,22 @@ class StringTable(private val tables: Map<String, Map<String, String>>) {
     }
 
     fun raw(key: String, locale: Locale): String? {
-        for (name in LocaleChain.candidates(locale)) tables[name]?.get(key)?.let { return it }
+        for (name in LocaleChain.candidates(locale)) tableFor(name)?.get(key)?.let { return it }
         return null
     }
 
-    fun has(key: String): Boolean = tables.values.any { key in it || "$key.other" in it }
+    fun has(key: String): Boolean {
+        val plural = "$key.other"
+        for ((_, table) in cache) {
+            if (table !== INVALID && (key in table || plural in table)) return true
+        }
+        for (name in sources.keys) {
+            if (cache.containsKey(name)) continue
+            val table = tableFor(name) ?: continue
+            if (key in table || plural in table) return true
+        }
+        return false
+    }
 
     /** Null when no table has the key, so callers can decide what a missing string looks like. */
     fun format(key: String, locale: Locale, params: Map<String, Any?> = emptyMap()): String? {
@@ -59,18 +106,18 @@ class StringTable(private val tables: Map<String, Map<String, String>>) {
     companion object {
         const val MAX_FILE_BYTES = 64 * 1024
         const val MAX_KEYS = 512
+        private val INVALID: Map<String, String> = Collections.unmodifiableMap(HashMap(0))
         val EMPTY = StringTable(emptyMap())
 
-        /** Reads every table file under `i18n/` in [pluginDirectory]; a damaged file is skipped, not fatal. */
+        /** Indexes `i18n/` tables in [pluginDirectory] and parses each language lazily on demand; damaged files are skipped. */
         fun load(pluginDirectory: File): StringTable {
             val files = File(pluginDirectory, "i18n").listFiles { f -> f.isFile && f.extension == "json" } ?: return EMPTY
-            val tables = linkedMapOf<String, Map<String, String>>()
+            val sources = linkedMapOf<String, File>()
             for (file in files.sortedBy { it.name }.take(32)) {
                 if (file.length() > MAX_FILE_BYTES) continue
-                val table = parse(file.readText()) ?: continue
-                tables[file.nameWithoutExtension] = table
+                sources[file.nameWithoutExtension] = file
             }
-            return StringTable(tables)
+            return if (sources.isEmpty()) EMPTY else StringTable(emptyMap(), sources)
         }
 
         fun parse(text: String): Map<String, String>? = try {

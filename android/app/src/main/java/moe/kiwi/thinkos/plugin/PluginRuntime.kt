@@ -102,7 +102,12 @@ class PluginRuntime(
     private val thread = HandlerThread("ThinkOS-Plugin").apply { start() }
     private val worker = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newFixedThreadPool(4) { Thread(it, "ThinkOS-PluginIO") }
+    private val io = Executors.newFixedThreadPool(4) { task ->
+        Thread({
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            task.run()
+        }, "ThinkOS-PluginIO")
+    }
     private val dns = PluginDnsResolver()
     private val astroWorker = Executors.newSingleThreadExecutor { Thread(it, "ThinkOS-Astro") }
     private val storeIO = Executors.newSingleThreadExecutor { Thread(it, "ThinkOS-StoreIO") }
@@ -225,8 +230,7 @@ class PluginRuntime(
             active.values.filter { "media" in it.permissions && !it.disabled }.forEach { instance ->
                 // Not published yet: the first publication carries the current media state itself.
                 val base = published[instance.bundle.id] ?: return@forEach
-                val names = base.names()
-                val next = JSONObject(base, Array(names?.length() ?: 0) { names!!.getString(it) }).put("media", mediaJson)
+                val next = JsonDocument.shallowCopy(base).put("media", mediaJson)
                 published[instance.bundle.id] = next
                 main.post { if (!closed) callbacks.onState(instance.bundle.id, next) }
             }
@@ -305,7 +309,13 @@ class PluginRuntime(
     }
     init { settings.addListener(settingsListener) }
 
-    private data class Bundle(val directory: File, val manifest: JSONObject, val digest: String, val registry: Boolean = false) {
+    private data class Bundle(
+        val directory: File,
+        val manifest: JSONObject,
+        val digest: String,
+        val registry: Boolean = false,
+        val views: Map<String, JSONObject> = emptyMap(),
+    ) {
         val id: String get() = manifest.getString("id")
         val version: String get() = manifest.getString("version")
     }
@@ -404,7 +414,8 @@ class PluginRuntime(
         val awaits = mutableMapOf<Int, Future<*>?>()
         val httpTasks = mutableMapOf<String, Int>()
         val pages = arrayObjects(bundle.manifest.optJSONArray("pages")).map { page ->
-            val view = readObject(resolve(bundle.directory, page.getString("view")))
+            val viewPath = page.getString("view")
+            val view = bundle.views[viewPath] ?: readObject(resolve(bundle.directory, viewPath))
             val variants = page.optJSONArray("variants") ?: view.optJSONArray("variants")
             PluginPage(bundle.id, page.getString("id"), label(page.optString("title", page.getString("id"))), view,
                 arrayValues(variants).map { if (it is JSONObject) it.getString("id") else it.toString() },
@@ -414,9 +425,13 @@ class PluginRuntime(
         }
         val widgets = arrayObjects(bundle.manifest.optJSONArray("widgets")).map { widget ->
             val alternates = widget.optJSONObject("alternates")
-            PluginWidget(bundle.id, widget.getString("id"), readObject(resolve(bundle.directory, widget.getString("view"))),
+            val viewPath = widget.getString("view")
+            PluginWidget(bundle.id, widget.getString("id"), bundle.views[viewPath] ?: readObject(resolve(bundle.directory, viewPath)),
                 widget.optString("opens").takeIf(String::isNotBlank),
-                alternates?.keys()?.asSequence()?.associateWith { readObject(resolve(bundle.directory, alternates.getString(it))) }.orEmpty())
+                alternates?.keys()?.asSequence()?.associateWith { key ->
+                    val altPath = alternates.getString(key)
+                    bundle.views[altPath] ?: readObject(resolve(bundle.directory, altPath))
+                }.orEmpty())
         }
         fun terminate(sendStop: Boolean) {
             updateTapElapsed = null
@@ -447,7 +462,7 @@ class PluginRuntime(
             // Recover an interrupted debug directory replacement before catalog discovery.
             dev.listFiles()?.filter { it.name.startsWith(".previous-") }?.forEach { backup ->
                 val id = backup.name.removePrefix(".previous-")
-                if (id.matches(Regex("[a-z][a-z0-9-]{0,63}"))) runCatching {
+                if (id.matches(PLUGIN_ID)) runCatching {
                     val published = File(dev, id)
                     if (published.exists()) PluginFiles.deleteTree(backup)
                     else {
@@ -467,12 +482,28 @@ class PluginRuntime(
                 val builtins = catalog.getJSONArray("plugins")
                 require(builtins.length() <= 32) { "too many bundled plugins" }
                 val builtinIds = mutableSetOf<String>()
-                arrayObjects(builtins).forEach { entry ->
+                // Pipeline install+schema validation with at most 2 background workers so UI/RenderThread never starve on 4-core devices.
+                val installGate = java.util.concurrent.Semaphore(2)
+                val prepared = arrayObjects(builtins).map { entry ->
                     val id = entry.optString("id", "invalid")
                     try {
                         val index = PluginFiles.parse(entry)
                         require(builtinIds.add(index.id)) { "duplicate bundled plugin id" }
-                        val bundle = install(index) { path -> app.assets.open("plugins/${index.id}/$path") }
+                        id to io.submit<Result<Bundle>> {
+                            installGate.acquire()
+                            try { runCatching { install(index) { path -> app.assets.open("plugins/${index.id}/$path") } } }
+                            finally { installGate.release() }
+                        }
+                    } catch (e: Exception) {
+                        report(id, e)
+                        null
+                    }
+                }
+                prepared.forEach { item ->
+                    if (item == null) return@forEach
+                    val (id, future) = item
+                    try {
+                        val bundle = future.get().getOrThrow()
                         factory[bundle.id] = bundle
                         if (!safe || bundle.id == "clock") activate(bundle)
                     } catch (e: Exception) { report(id, e) }
@@ -513,7 +544,7 @@ class PluginRuntime(
             targets.forEach { instance ->
                 if (name == "mode" && instance.bundle.manifest.getInt("api") < 10) return@forEach
                 if (pluginId != null && PluginUpdatePolicy.userEvent(name, values)) instance.updateTapElapsed = eventElapsed
-                if (pluginId != null && name in setOf("tap", "form.change")) instance.onboardingTapElapsed = eventElapsed
+                if (pluginId != null && (name == "tap" || name == "form.change")) instance.onboardingTapElapsed = eventElapsed
                 if (name in PluginEventPolicy.restricted && !PluginEventPolicy.allows(
                         name, instance.bundle.manifest.getInt("api"), instance.grantedPermissions())) return@forEach
                 if (pluginId != null && PublishPolicy.isUserEvent(name)) noteUserEvent(instance, eventElapsed)
@@ -532,6 +563,10 @@ class PluginRuntime(
                     InputTrace.marked(InputTrace.LUA, traceEvent) { execute(instance) { it.dispatch(name, values) } }
                 } finally { instance.backPage = null }
                 if (instance.backAnswered) main.post { if (!closed) callbacks.onBackAnswered(instance.bundle.id) }
+            }
+            if (pluginId == null && name == "attention" &&
+                (values.firstOrNull() as? String)?.equals("ASLEEP", ignoreCase = true) == true) {
+                active.values.forEach { it.lua?.compact() }
             }
         }
     }
@@ -585,6 +620,7 @@ class PluginRuntime(
             active.values.toList().forEach { it.terminate(true) }; active.clear()
             stores.values.forEach { it.flush() }
             dns.close()
+            PluginHttp.onNetworkChanged()
             io.shutdownNow()
             astroWorker.shutdownNow()
             storeIO.shutdown()
@@ -656,6 +692,8 @@ class PluginRuntime(
         publishCatalog()
         publishState(instance)
         cleanupVersions()
+        // Reclaim startup AST/parse/JSON temporaries once the plugin has committed.
+        instance.lua?.compact()
         val timing = instance.startupPeak?.let { "; start ${it.timing()}" }.orEmpty()
         Log.i(TAG, "[plugin:${instance.bundle.id}] loaded ${instance.bundle.version}; Lua ${instance.lua?.bytes() ?: 0} bytes$timing")
     }
@@ -757,7 +795,7 @@ class PluginRuntime(
                     val collections = if (trace) Debug.getRuntimeStat("art.gc.blocking-gc-count") else null
                     val patch = statePatch(arg(0), reserveUses = bundle.manifest.getInt("api") >= 6)
                     val parsed = if (trace) Debug.threadCpuTimeNanos() else 0
-                    instance.state.merge(patch)
+                    instance.state.merge(patch, owned = true)
                     val merged = if (trace) Debug.threadCpuTimeNanos() else 0
                     publishState(instance)
                     if (trace) {
@@ -784,7 +822,7 @@ class PluginRuntime(
                 }
                 "module" -> {
                     val name = arg(0) as String
-                    require(name.length <= 128 && name.matches(Regex("[A-Za-z0-9_.-]+")) && !name.contains(".."))
+                    require(name.length <= 128 && name.matches(MODULE_NAME) && !name.contains(".."))
                     val module = resolve(bundle.directory, name.replace('.', '/') + ".lua")
                     require(module.isFile && module.length() <= MAX_STATE)
                     module.readText()
@@ -1394,36 +1432,42 @@ class PluginRuntime(
             require(manifest.getInt("api") <= PluginSchema.API)
             val id = manifest.getString("id"); val version = manifest.getString("version")
             require(id == index.id && version == index.version) { "manifest disagrees with file index" }
-            require(id.matches(Regex("[a-z][a-z0-9-]{0,63}")))
-            require(version.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?")))
+            require(id.matches(PLUGIN_ID))
+            require(version.matches(PLUGIN_VERSION))
             require(!manifest.has("sources")) { "sources are supported from M1" }
             if (manifest.has("main")) require(resolve(source, manifest.getString("main")).let { it.isFile && it.length() <= MAX_STATE })
+            val parsedViews = linkedMapOf<String, JSONObject>()
+            val permissions = arrayValues(manifest.optJSONArray("permissions"))
+            val api = manifest.getInt("api")
             for (collection in listOf("pages", "widgets")) {
                 val ids = mutableSetOf<String>()
                 arrayObjects(manifest.optJSONArray(collection)).forEach { item ->
                     require(ids.add(item.getString("id"))) { "duplicate $collection id" }
-                    val view = readObject(resolve(source, item.getString("view")))
-                    PluginSchema.validateView(view, manifest.getInt("api"))
-                    require(!MediaViews.used(view) || arrayValues(manifest.optJSONArray("permissions")).contains("media")) {
+                    val viewPath = item.getString("view")
+                    val view = parsedViews.getOrPut(viewPath) { readObject(resolve(source, viewPath)) }
+                    PluginSchema.validateView(view, api)
+                    require(!MediaViews.used(view) || permissions.contains("media")) {
                         "controls, video and seekbar need the media permission"
                     }
-                    require(!DeviceViews.used(view) || "system.device" in arrayValues(manifest.optJSONArray("permissions"))) {
+                    require(!DeviceViews.used(view) || "system.device" in permissions) {
                         "slider and the panel layout need the system.device permission"
                     }
                     if (collection == "pages") {
-                        val hasRole = "panel" in arrayValues(item.optJSONArray("roles"))
+                        val roles = arrayValues(item.optJSONArray("roles"))
+                        val hasRole = "panel" in roles
                         require(hasRole == DeviceViews.isPanelLayout(view)) { "the panel role and the panel layout go together" }
-                        require(!hasRole || "system.device" in arrayValues(manifest.optJSONArray("permissions"))) { "the panel role needs the system.device permission" }
-                        require("launcher" !in arrayValues(item.optJSONArray("roles")) || "system.apps" in arrayValues(manifest.optJSONArray("permissions"))) {
+                        require(!hasRole || "system.device" in permissions) { "the panel role needs the system.device permission" }
+                        require("launcher" !in roles || "system.apps" in permissions) {
                             "the launcher role needs the system.apps permission"
                         }
                     }
                     require(view.has(if (collection == "pages") "layout" else "template")) { "wrong view kind for $collection" }
                     item.optJSONObject("alternates")?.let { alternates ->
                         alternates.keys().forEach { template ->
-                            val alternate = readObject(resolve(source, alternates.getString(template)))
-                            PluginSchema.validateView(alternate, manifest.getInt("api"))
-                            require(!MediaViews.used(alternate) || arrayValues(manifest.optJSONArray("permissions")).contains("media")) {
+                            val altPath = alternates.getString(template)
+                            val alternate = parsedViews.getOrPut(altPath) { readObject(resolve(source, altPath)) }
+                            PluginSchema.validateView(alternate, api)
+                            require(!MediaViews.used(alternate) || permissions.contains("media")) {
                                 "controls, video and seekbar need the media permission"
                             }
                             require(alternate.optString("template") == template) { "alternate view has a different template" }
@@ -1437,7 +1481,7 @@ class PluginRuntime(
             }
             destination.parentFile!!.mkdirs()
             if (!installed) { if (destination.exists()) PluginFiles.deleteTree(staging) else check(staging.renameTo(destination)) }
-            return Bundle(destination, manifest, digest)
+            return Bundle(destination, manifest, digest, views = parsedViews)
         } catch (e: Exception) { if (!installed) PluginFiles.deleteTree(staging); throw e }
     }
 
@@ -1517,8 +1561,9 @@ class PluginRuntime(
             val value = PublicData.read(snapshot, export.path)
             if (value == null) { if (instance.exportValues.remove(name) != null) changed = true }
             else {
-                val text = PublicData.encode(value)
                 val previous = instance.exportValues[name]
+                if (previous?.value === value) return@forEach
+                val text = PublicData.encode(value)
                 if (previous?.text != text && !PublicData.same(previous?.value, value)) { instance.exportValues[name] = ExportValue(value, text); changed = true }
             }
         }
@@ -1652,6 +1697,9 @@ class PluginRuntime(
         private val SETTINGS_SECTION = Regex("[a-z][a-z0-9_-]{0,31}")
         /** Host calls that only read: making one while handling `back` is no reaction to it. */
         private val HTTP_TAG = Regex("[a-zA-Z0-9_-]{1,48}")
+        private val PLUGIN_ID = Regex("[a-z][a-z0-9-]{0,63}")
+        private val PLUGIN_VERSION = Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?")
+        private val MODULE_NAME = Regex("[A-Za-z0-9_.-]+")
         private val QUIET_METHODS = setOf("log", "i18n.t", "state.get", "config", "locale", "module", "units.get", "units.temperature", "units.wind", "update.status", "onboarding.status", "device.mode", "device.canSetLocale", "device.canSetTimeZone", "tz.zones", "plugins.installed", "plugins.catalog")
         private fun arrayValues(array: JSONArray?): List<Any> = if (array == null) emptyList() else (0 until array.length()).map(array::get)
         private fun arrayObjects(array: JSONArray?): List<JSONObject> = arrayValues(array).map { it as JSONObject }
@@ -1687,7 +1735,8 @@ class PluginRuntime(
         }
         private fun parseObject(text: String): JSONObject {
             var depth = 0; var quoted = false; var escaped = false
-            for (c in text) {
+            for (i in 0 until text.length) {
+                val c = text[i]
                 if (quoted) {
                     if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') quoted = false
                 } else when (c) {

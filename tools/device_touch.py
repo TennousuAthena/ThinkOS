@@ -68,8 +68,8 @@ def drag(device, start, end, *, cancel=False, observe=lambda: None, chord=False,
             except subprocess.TimeoutExpired: process.terminate(); process.wait(timeout=5)
 
 
-def path(device, points, *, finish='up', prepare_page=None, settle_delay=0):
-    """Inject a timed path through Android's input dispatcher exactly once."""
+def path(device, points, *, finish='up', prepare_page=None, settle_delay=0, repeat=1, gap_ms=0):
+    """Inject a timed path through Android's input dispatcher (optionally repeated in a rapid burst)."""
     if finish not in ('up', 'cancel'):
         raise ValueError('Expected up or cancel')
     points = validate_path(points)
@@ -83,6 +83,10 @@ def path(device, points, *, finish='up', prepare_page=None, settle_delay=0):
             device.push(local, remote_file)
             command = device.base + ['shell', 'uiautomator', 'runtest', remote_jar, '-c', 'ThinkTouch#testPath',
                                      '-e', 'path', remote_file, '-e', 'finish', finish]
+            if repeat != 1:
+                command += ['-e', 'repeat', str(repeat)]
+            if gap_ms != 0:
+                command += ['-e', 'gap_ms', str(gap_ms)]
             if prepare_page is not None:
                 command += ['-e', 'prepare_page', prepare_page, '-e', 'settle_delay', str(settle_delay)]
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=45)

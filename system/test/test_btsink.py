@@ -45,7 +45,7 @@ class BluetoothSinkModuleTest(unittest.TestCase):
                 BUILD.verify_source_apk(original)
             expected = dict(BUILD.baseline(), target_sha256=hashlib.sha256(original.read_bytes()).hexdigest())
             with patch.object(BUILD, "baseline", return_value=expected):
-                self.assertEqual(original, BUILD.verify_source_apk(original))
+                self.assertEqual(expected, BUILD.verify_source_apk(original))
                 link = Path(directory) / "link.apk"
                 link.symlink_to(original)
                 with self.assertRaisesRegex(ValueError, "regular"):
@@ -53,12 +53,27 @@ class BluetoothSinkModuleTest(unittest.TestCase):
 
     def test_dump_requires_both_default_false_values_and_rejects_variants_and_duplicates(self):
         good = self.resource_dump()
-        BUILD.verify_resource_dump(good)
+        defaults = BUILD.baseline()["observed_default_bools"]
+        BUILD.verify_resource_dump(good, defaults)
         for bad in (good.replace("false", "true", 1), good + good,
                     good.replace("() false", "(land) false", 1), "",
                     good.replace("() false", "() false\n      (land) true", 1)):
             with self.assertRaises(ValueError):
-                BUILD.verify_resource_dump(bad)
+                BUILD.verify_resource_dump(bad, defaults)
+
+    def test_native_receipt_requires_both_true_and_the_reviewed_signer(self):
+        receipt = BUILD.baseline("sparrowprc.json")
+        self.assertEqual("native", receipt["sink_mode"])
+        dump = self.resource_dump().replace("false", "true")
+        BUILD.verify_resource_dump(dump, receipt["observed_default_bools"])
+        with self.assertRaises(ValueError):
+            BUILD.verify_resource_dump(dump.replace("true", "false", 1), receipt["observed_default_bools"])
+        cert = receipt["signer_sha256"]
+        signer = f"Signer #1 certificate SHA-256 digest: {cert}\n"
+        BUILD.verify_signer(signer, cert)
+        for invalid in ("", signer.replace(cert, "0" * 64), signer + signer.replace("#1", "#2")):
+            with self.assertRaises(ValueError):
+                BUILD.verify_signer(invalid, cert)
 
     def test_apk_excludes_dex_native_code_zip_slips_assets_and_symlinks(self):
         BUILD.verify_overlay_apk(self.fake_apk())
@@ -116,6 +131,11 @@ class BluetoothSinkModuleTest(unittest.TestCase):
             result = self.customize(**kwargs)
             self.assertEqual(77, result.returncode, (kwargs, result.stderr))
             self.assertNotIn("PERMISSION_ONLY", result.stdout)
+
+    def test_native_sparrowprc_apk_is_never_accepted_by_the_overlay_installer(self):
+        digest = BUILD.baseline("sparrowprc.json")["target_sha256"]
+        for arch in ("arm64", "arm"):
+            self.assertEqual(77, self.customize(arch=arch, digest=digest).returncode)
 
     def test_valid_installer_only_sets_permissions_and_requests_a_human_reboot(self):
         result = self.customize()

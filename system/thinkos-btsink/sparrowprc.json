@@ -1,0 +1,14 @@
+{
+  "device": "sparrowprc",
+  "sink_mode": "native",
+  "sdk": 27,
+  "arch": "arm64",
+  "target_package": "com.android.bluetooth",
+  "target_path": "/system/app/Bluetooth/Bluetooth.apk",
+  "target_sha256": "874908bc5edd1553a667867feed7b06a3a69c6ad3d648270836b677c5df2acb6",
+  "signer_sha256": "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8",
+  "observed_default_bools": {
+    "profile_supported_a2dp_sink": true,
+    "profile_supported_avrcp_controller": true
+  }
+}

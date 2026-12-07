@@ -562,7 +562,7 @@ class Origin:
         if self.server is not None:
             raise ValueError('Origin already started')
         self.server = _Server(self.material)
-        self.thread = threading.Thread(target=self.server.serve_forever, name='REG2b-origin', daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.01}, name='REG2b-origin', daemon=True)
         self.thread.start()
         return self
     def publish(self, **arguments):

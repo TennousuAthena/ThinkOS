@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import resource
 import selectors
+import shutil
 import subprocess
 import tempfile
 import time
@@ -188,8 +189,22 @@ def trusted_luac(directory,supplied=None):
         cpp=ROOT/'android/app/src/main/cpp'
         compiler=Path(directory)/'luac54'
         sources=[path for path in sorted((cpp/'lua').glob('*.c')) if path.name not in ('lua.c','luac.c')]
-        command(['clang','-O2','-I'+str(cpp/'lua'),cpp/'lua/luac.c',ROOT/'android/app/src/testNative/feedback_cli.c',
-                 *sources,'-lm','-o',compiler],limit=65536,timeout=60)
+        hasher=hashlib.sha256()
+        hasher.update(command(['clang','--version'],limit=4096,timeout=10))
+        for path in [*sorted((cpp/'lua').glob('*.h')),cpp/'lua/luac.c',ROOT/'android/app/src/testNative/feedback_cli.c',*sources]:
+            hasher.update(path.name.encode());hasher.update(b'\0');hasher.update(path.read_bytes());hasher.update(b'\0')
+        cache_dir=ROOT/'android/app/build/testNative-cache'
+        cache_dir.mkdir(parents=True,exist_ok=True)
+        cached=cache_dir/('luac54-'+hasher.hexdigest()[:16])
+        if not cached.is_file():
+            staging=cache_dir/('luac54-'+hasher.hexdigest()[:16]+'.tmp.'+str(os.getpid()))
+            try:
+                command(['clang','-O2','-I'+str(cpp/'lua'),cpp/'lua/luac.c',ROOT/'android/app/src/testNative/feedback_cli.c',
+                         *sources,'-lm','-o',staging],limit=65536,timeout=60)
+                os.replace(staging,cached)
+            finally:
+                if staging.exists(): staging.unlink()
+        shutil.copy2(cached,compiler)
     # Lua 5.5 syntax must not accidentally be accepted for the device's 5.4 runtime.
     output=command([compiler,'-v'],limit=4096)
     if b'Lua 5.4' not in output: raise ValueError('Use the trusted Lua 5.4 syntax compiler')

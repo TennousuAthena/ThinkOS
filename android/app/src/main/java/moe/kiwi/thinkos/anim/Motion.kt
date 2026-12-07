@@ -10,6 +10,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import moe.kiwi.thinkos.core.Attention
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
@@ -32,6 +33,78 @@ object Motion {
     const val BREATH = 4_000L
     val EASE = DecelerateInterpolator(1.8f)
     val EXIT = AccelerateInterpolator(1.4f)
+
+    private const val SETTLE_BASE_OMEGA = 24.0
+    private const val SETTLE_MAX_OMEGA = 44.0
+    private const val SETTLE_MAX_AWAY_VEL = 1200.0
+
+    internal fun settleParams(from: Float, to: Float, velocity: Float): Triple<Double, Double, Double> {
+        val x0 = (from - to).toDouble()
+        val dist = abs(x0)
+        if (dist < 1e-3) return Triple(0.0, SETTLE_BASE_OMEGA, 0.0)
+        val v = if (velocity.isFinite()) velocity.toDouble() else 0.0
+        val omega: Double
+        val vEff: Double
+        if (v * x0 < 0.0) {
+            omega = maxOf(SETTLE_BASE_OMEGA, minOf(SETTLE_MAX_OMEGA, abs(v) / dist))
+            val maxToward = omega * dist
+            vEff = if (v > 0.0) minOf(v, maxToward) else maxOf(v, -maxToward)
+        } else {
+            omega = SETTLE_BASE_OMEGA
+            vEff = v.coerceIn(-SETTLE_MAX_AWAY_VEL, SETTLE_MAX_AWAY_VEL)
+        }
+        return Triple(x0, omega, vEff)
+    }
+
+    internal fun settleValue(from: Float, to: Float, velocity: Float, seconds: Double): Float {
+        if (seconds <= 0.0) return from
+        val (x0, omega, vEff) = settleParams(from, to, velocity)
+        if (x0 == 0.0) return to
+        val c2 = vEff + omega * x0
+        val offset = (x0 + c2 * seconds) * exp(-omega * seconds)
+        val clamped = if (x0 > 0.0) offset.coerceAtLeast(0.0) else offset.coerceAtMost(0.0)
+        return (to + clamped).toFloat()
+    }
+
+    internal fun settleDurationMs(from: Float, to: Float, velocity: Float): Long {
+        val (x0, omega, vEff) = settleParams(from, to, velocity)
+        if (abs(x0) < 0.5) return 0L
+        val c2 = vEff + omega * x0
+        var ms = 120L
+        while (ms < 420L) {
+            val t = ms / 1000.0
+            val decay = exp(-omega * t)
+            val offset = (x0 + c2 * t) * decay
+            val vel = (c2 - omega * (x0 + c2 * t)) * decay
+            if (abs(offset) < 0.5 && abs(vel) < 15.0) return ms
+            ms += 16L
+        }
+        return 420L
+    }
+
+    /** Critically damped page settle: velocity-continuous, snappy, and strictly non-overshooting past [to]. */
+    fun settle(from: Float, to: Float, velocity: Float = 0f, update: (Float) -> Unit, end: () -> Unit = {}): ValueAnimator {
+        val settleMs = settleDurationMs(from, to, velocity)
+        if (settleMs == 0L) {
+            update(to)
+            end()
+            return ValueAnimator.ofFloat(1f, 1f).apply { duration = 0 }
+        }
+        return ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = settleMs
+            addUpdateListener {
+                update(settleValue(from, to, velocity, currentPlayTime / 1000.0))
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (!cancelled) { update(to); end() }
+                }
+            })
+            start()
+        }
+    }
 
     /** Analytic damped spring carries finger velocity into the settling motion. */
     fun spring(from: Float, to: Float, velocity: Float = 0f, update: (Float) -> Unit, end: () -> Unit = {}): ValueAnimator {
@@ -75,7 +148,10 @@ class PropertyBreath(private val view: View, private val lowAlpha: Float, privat
                 .setStartDelay(0).setDuration(Motion.BREATH / 2).setInterpolator(ease)
                 .setListener(null).setUpdateListener(null).withStartAction(null).withEndAction(null).start()
             high = !high
-            val durationScale = Settings.Global.getFloat(view.context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            val rawScale = runCatching {
+                Settings.Global.getFloat(view.context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            }.getOrDefault(1f)
+            val durationScale = if (rawScale.isFinite() && rawScale > 0f) rawScale else 1f
             handler.postDelayed(this, ((Motion.BREATH / 2) * durationScale).toLong().coerceAtLeast(16))
         }
     }

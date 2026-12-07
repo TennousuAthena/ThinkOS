@@ -114,23 +114,31 @@ public class ThinkTouch extends UiAutomatorTestCase {
             int delay = Integer.parseInt(getParams().getString("settle_delay", "0"));
             settledAt = waitForPreparedPage(preparePage, delay);
         }
-        long down = SystemClock.uptimeMillis();
-        if (settledAt > 0) System.out.println("THINKOS_DOWN_AFTER_SETTLE " + (down - settledAt));
-        inject(down, MotionEvent.ACTION_DOWN, xs[0], ys[0]);
-        int index = 1;
-        boolean finished = false;
-        try {
-            for (; index < count; index++) {
-                long delay = down + times[index] - SystemClock.uptimeMillis();
-                if (delay > 0) SystemClock.sleep(delay);
-                boolean last = index == count - 1;
-                int action = last ? (finish.equals("cancel") ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP)
-                        : MotionEvent.ACTION_MOVE;
-                inject(down, action, xs[index], ys[index], last);
+        int repeat = Integer.parseInt(getParams().getString("repeat", "1"));
+        int gapMs = Integer.parseInt(getParams().getString("gap_ms", "0"));
+        if (repeat < 1 || repeat > 50 || gapMs < 0 || gapMs > 2000) {
+            throw new IllegalArgumentException("Bad repeat or gap_ms");
+        }
+        for (int run = 0; run < repeat; run++) {
+            if (run > 0 && gapMs > 0) SystemClock.sleep(gapMs);
+            long down = SystemClock.uptimeMillis();
+            if (run == 0 && settledAt > 0) System.out.println("THINKOS_DOWN_AFTER_SETTLE " + (down - settledAt));
+            inject(down, MotionEvent.ACTION_DOWN, xs[0], ys[0]);
+            int index = 1;
+            boolean finished = false;
+            try {
+                for (; index < count; index++) {
+                    long delay = down + times[index] - SystemClock.uptimeMillis();
+                    if (delay > 0) SystemClock.sleep(delay);
+                    boolean last = index == count - 1;
+                    int action = last ? (finish.equals("cancel") ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP)
+                            : MotionEvent.ACTION_MOVE;
+                    inject(down, action, xs[index], ys[index], last);
+                }
+                finished = true;
+            } finally {
+                if (!finished) inject(down, MotionEvent.ACTION_CANCEL, xs[index - 1], ys[index - 1]);
             }
-            finished = true;
-        } finally {
-            if (!finished) inject(down, MotionEvent.ACTION_CANCEL, xs[index - 1], ys[index - 1]);
         }
     }
 

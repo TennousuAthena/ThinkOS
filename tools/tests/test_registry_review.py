@@ -138,7 +138,7 @@ class RegistryReviewTest(unittest.TestCase):
                 self.end_headers(); self.wfile.write(body)
             do_GET = do_POST = do_PUT = do_PATCH = dispatch
         self.server = HTTPServer(('127.0.0.1', 0), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True); self.thread.start()
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True); self.thread.start()
         port = self.server.server_address[1]
         class LocalTransport:
             def request(self, method, path, headers, body, timeout):

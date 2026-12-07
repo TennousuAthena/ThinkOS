@@ -6,11 +6,25 @@
 # 日志走 logcat，标签 ThinkOS-powerd。
 
 MODDIR=${0%/*}
+. "$MODDIR/module-target.sh" || exit 1
+case "$(thinkos_runtime_target)" in
+  arm) set -- ;;
+  sparrowprc)
+    profile=/data/adb/thinkos-power/sparrowprc.profile
+    set -- --manual-only
+    if [ -f "$profile" ] && "$MODDIR/bin/powerd" --sparrow-profile "$profile" --check-profile; then
+      set -- --sparrow-profile "$profile"
+    fi ;;
+  *) exit 0 ;;
+esac
 
 (
   while true; do
-    "$MODDIR/bin/powerd" >/dev/null 2>&1
-    [ $? -eq 3 ] && exit 0
+    "$MODDIR/bin/powerd" "$@" >/dev/null 2>&1
+    case $? in
+      2|3)
+        if [ "$1" = --sparrow-profile ]; then set -- --manual-only; else exit 0; fi ;;
+    esac
     sleep 2
   done
 ) &

@@ -157,6 +157,10 @@ OS 不写死 `tiles.apps`（ADR-039）。`roles` 加 `launcher`，由 `plugins/t
 
 **兼容**：新模块配旧 APK，广播没人收；旧模块配新 APK，安卓 App 里没有这个手势，用 Back 或 Home 回来；没有模块时，ThinkOS 里的手势照常，竖屏上系统栏会闪（`10-known-issues.md` §13）。
 
+**API 27 框架预检**（2026-11-23）。在主机运行 `bash system/thinkos-immersive/probe/check-device.sh 设备序列号`。它将检查程序放入设备专用的临时目录，在独立的 shell 进程中加载系统自身的 `services.jar`。检查覆盖两项系统栏方法、左右滑回调、焦点窗口、输入法触摸区域、控制栏窗口表、系统属性和输入管理器的成员签名。脚本随后清理临时程序和 ART 缓存，无需安装 Vector。
+
+Sparrow 原厂 `SPARROWPRC_USRD_S00147` 已通过这项检查，具体回调为 `PhoneWindowManager$16`。系统栏方法分别为 `requestTransientBars(WindowState): void` 和 `updateSystemBarsLw(WindowState, int, int): int`。该机 `services.jar` 的 DEX 与 arm64 `services.vdex` 中记录的来源 CRC32 均为 `c63e647f`。钩子源码沿用原实现。实际安装 Vector 后的钩子注册、外部真实左滑/底滑、输入法与控制栏退出仍需单独验收。
+
 ## 4. 任务
 
 顺序：APP-5 → APP-7 → APP-6 → APP-8。除 APP-8 依赖 APP-6、APP-7 外互不依赖。每个任务都要过 `36` §0.4 的检查，性能和时钟测试先告诉所有者。这几个任务和 `36` 的其它任务会改同样的文件（`ThinkStage.kt`、`DeckRouter.kt`、`BuiltinComponents.kt`、`system.json`、11 种语言），同一时间只让一个 agent 改。

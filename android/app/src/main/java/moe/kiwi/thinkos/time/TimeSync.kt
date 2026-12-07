@@ -45,7 +45,13 @@ class TimeSync(private val context: Context, private val system: SystemValues, p
      * after Wi-Fi was connected during setup: measure right away instead (2026-11-21).
      */
     private val networkUp = object : android.net.ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: android.net.Network) { handler.post { if (failures > 0 || !WallClock.synced) reschedule(0) } }
+        override fun onAvailable(network: android.net.Network) {
+            moe.kiwi.thinkos.net.PluginHttp.onNetworkChanged()
+            handler.post { if (failures > 0 || !WallClock.synced) reschedule(0) }
+        }
+        override fun onLost(network: android.net.Network) {
+            moe.kiwi.thinkos.net.PluginHttp.onNetworkChanged()
+        }
     }
 
     fun start() {

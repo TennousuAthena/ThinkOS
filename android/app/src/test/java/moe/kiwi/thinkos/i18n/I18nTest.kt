@@ -140,12 +140,17 @@ class I18nTest {
             val i18n = java.io.File(directory, "i18n").apply { mkdirs() }
             java.io.File(i18n, "en.json").writeText("""{"hello":"Hello"}""")
             java.io.File(i18n, "zh-Hans.json").writeText("""{"hello":"你好"}""")
+            java.io.File(i18n, "fr.json").writeText("""{"hello":"Bonjour"}""")
+            java.io.File(i18n, "es.json").writeText("""{"hello":"Hola"}""")
             java.io.File(i18n, "ru.json").writeText("{broken")
             java.io.File(i18n, "ar.json").writeText("""{"hello":42}""")      // values must be strings
             val loaded = StringTable.load(directory)
-            assertEquals(setOf("en", "zh-Hans"), loaded.languages)
+            assertEquals(0, loaded.loadedFileCount())
             assertEquals("你好", loaded.format("hello", locale("zh-CN")))
+            assertEquals(1, loaded.loadedFileCount())
             assertEquals("Hello", loaded.format("hello", locale("ru")))
+            assertEquals(2, loaded.loadedFileCount())
+            assertEquals(setOf("en", "zh-Hans", "fr", "es"), loaded.languages)
         } finally {
             directory.deleteRecursively()
         }

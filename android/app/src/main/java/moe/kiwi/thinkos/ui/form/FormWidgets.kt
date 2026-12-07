@@ -22,6 +22,7 @@ import kotlin.math.min
 internal class ToggleView(context: Context) : View(context) {
     private val dp = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trackRect = RectF()
     private var position = 0f          // 0 = off, 1 = on
     private var animator: ValueAnimator? = null
     var palette = Palette.DARK
@@ -49,7 +50,8 @@ internal class ToggleView(context: Context) : View(context) {
         val trackColor = Palette.mix(palette.divider, palette.accent, position)
         paint.color = trackColor
         val r = height / 2f
-        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), r, r, paint)
+        trackRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawRoundRect(trackRect, r, r, paint)
         paint.color = 0xffffffff.toInt()
         val travel = width - height
         val mirrored = layoutDirection == LAYOUT_DIRECTION_RTL

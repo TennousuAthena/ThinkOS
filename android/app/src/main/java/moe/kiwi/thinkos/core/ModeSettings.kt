@@ -26,6 +26,15 @@ internal data class ModeSettings(
                 recovered += start
                 return ModeController.LocalWindow(minute(defaults.getValue(start) as String), minute(defaults.getValue(end) as String))
             }
+            fun luxPair(enterKey: String, exitKey: String): Pair<Float, Float> {
+                val enter = lux(enterKey)
+                val exit = lux(exitKey)
+                if (enter.isFinite() && exit.isFinite() && enter >= 0f && exit > enter) return enter to exit
+                recovered += enterKey
+                return (defaults.getValue(enterKey) as Number).toFloat() to (defaults.getValue(exitKey) as Number).toFloat()
+            }
+            val (veryDarkEnter, veryDarkExit) = luxPair("theme.night_below_lux", "theme.night_above_lux")
+            val (windowEnter, windowExit) = luxPair("theme.dark_below_lux", "theme.light_above_lux")
             return ModeSettings(
                 ModeController.Config(
                     trigger = when (text("redshift.trigger")) {
@@ -39,11 +48,11 @@ internal data class ModeSettings(
                     polarWindow = window("redshift.polar_start", "redshift.polar_end"),
                     sleepEnabled = values.getValue("sleep.enabled") as Boolean,
                     sleepWindow = window("sleep.start", "sleep.end"),
-                    veryDarkEnterLux = lux("theme.night_below_lux"),
-                    veryDarkExitLux = lux("theme.night_above_lux"),
+                    veryDarkEnterLux = veryDarkEnter,
+                    veryDarkExitLux = veryDarkExit,
                     veryDarkDwellMillis = millis("redshift.dark_dwell_s"),
-                    windowEnterLux = lux("theme.dark_below_lux"),
-                    windowExitLux = lux("theme.light_above_lux"),
+                    windowEnterLux = windowEnter,
+                    windowExitLux = windowExit,
                     windowDwellMillis = millis("redshift.window_dwell_s"),
                     minimumSwitchMillis = millis("mode.minimum_switch_s"),
                     engagedDelayMillis = millis("mode.engaged_delay_s"),

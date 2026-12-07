@@ -130,4 +130,34 @@ class ZonesTest {
         assertEquals("UTC", ZoneNames.city("Etc/UTC"))
         assertTrue(database.zones.all { ZoneNames.area(it.id) in ZoneNames.AREA_ORDER })
     }
+
+    @Test
+    fun cityAndZoneLookupsAreCachedAndInvalidateOnOverrideOrReinstall() {
+        val originalLookup = ZoneNames.cityLookup
+        var calls = 0
+        try {
+            ZoneNames.cityLookup = { id, _ -> calls++; if (id == "Asia/Tokyo") "Tokyo-Cached" else null }
+            assertEquals("Tokyo-Cached", ZoneNames.city("Asia/Tokyo", Locale.ENGLISH))
+            assertEquals("Tokyo-Cached", ZoneNames.city("Asia/Tokyo", Locale.ENGLISH))
+            assertEquals(1, calls)
+            // Reassigning cityLookup clears the cache.
+            ZoneNames.cityLookup = { id, _ -> calls++; if (id == "Asia/Tokyo") "Tokyo-New" else null }
+            assertEquals("Tokyo-New", ZoneNames.city("Asia/Tokyo", Locale.ENGLISH))
+            assertEquals(2, calls)
+        } finally {
+            ZoneNames.cityLookup = originalLookup
+        }
+
+        Zones.install(database)
+        try {
+            val first = Zones.clock("Asia/Hong_Kong")
+            val second = Zones.clock("Asia/Hong_Kong")
+            assertTrue("bundled ZoneClock should be reused from cache", first === second)
+            Zones.install(database)
+            val afterReinstall = Zones.clock("Asia/Hong_Kong")
+            assertFalse("reinstalling tz database must clear cached ZoneClock", first === afterReinstall)
+        } finally {
+            Zones.install(null)
+        }
+    }
 }

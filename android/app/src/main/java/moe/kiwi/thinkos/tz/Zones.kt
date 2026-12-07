@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 
 /** One zone at one moment: offset, DST flag, abbreviation and wall-clock fields. */
 class ZoneClock internal constructor(
@@ -36,8 +37,12 @@ class ZoneClock internal constructor(
 object Zones {
     @Volatile var database: TzDatabase? = null
         private set
+    private val clockCache = ConcurrentHashMap<String, ZoneClock>()
 
-    fun install(db: TzDatabase?) { database = db }
+    fun install(db: TzDatabase?) {
+        database = db
+        clockCache.clear()
+    }
 
     /**
      * The zone of the place a person chose (a manual place that carries one). ThinkOS then shows the time there even where Android's own
@@ -47,13 +52,21 @@ object Zones {
 
     fun followPlace(id: String?) { place = id?.takeIf { it.isNotBlank() } }
 
+    private fun cachedBundled(db: TzDatabase, id: String): ZoneClock? {
+        val canonical = db.canonical(id) ?: return null
+        clockCache[canonical]?.let { return it }
+        val rules = db.rules(canonical) ?: return null
+        return ZoneClock(canonical, rules, null).also {
+            if (clockCache.size >= 128) clockCache.clear()
+            clockCache[canonical] = it
+        }
+    }
+
     /** Always returns a usable clock; unknown ids resolve to the device's own zone. */
     fun clock(id: String?): ZoneClock {
         val db = database
         if (!id.isNullOrBlank()) {
-            val canonical = db?.canonical(id)
-            val rules = canonical?.let(db::rules)
-            if (canonical != null && rules != null) return ZoneClock(canonical, rules, null)
+            if (db != null) cachedBundled(db, id)?.let { return it }
             if (id in TimeZone.getAvailableIDs()) return ZoneClock(id, null, TimeZone.getTimeZone(id))
         }
         return home()
@@ -62,11 +75,8 @@ object Zones {
     /** Where the clocks say it is: the chosen place's zone if there is one, else the device's own. */
     fun home(): ZoneClock {
         val db = database
-        place?.let { id ->
-            val canonical = db?.canonical(id)
-            val rules = canonical?.let(db::rules)
-            if (canonical != null && rules != null) return ZoneClock(canonical, rules, null)
-        }
+        val chosen = place
+        if (chosen != null && db != null) cachedBundled(db, chosen)?.let { return it }
         return device()
     }
 
@@ -74,9 +84,8 @@ object Zones {
     fun device(): ZoneClock {
         val system = TimeZone.getDefault()
         val db = database
-        val canonical = db?.canonical(system.id)
-        val rules = canonical?.let(db::rules)
-        return if (canonical != null && rules != null) ZoneClock(canonical, rules, null) else ZoneClock(system.id, null, system)
+        if (db != null) cachedBundled(db, system.id)?.let { return it }
+        return ZoneClock(system.id, null, system)
     }
 
     /** Null when [id] is unknown to the bundled database (aliases are accepted and normalised). */

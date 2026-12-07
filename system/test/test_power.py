@@ -2,8 +2,11 @@
 """powerd on this machine: the decision logic by replaying sample files, the whole path against fake sysfs files.
    python3 system/test/test_power.py   (builds with system/build-power.sh --host first)"""
 import os
+import json
+from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -243,6 +246,88 @@ class WholePath(unittest.TestCase):
         self.assertEqual(self.board.read('led'), '0')
         self.assertEqual(self.board.read('sysrq'), 'uo')
         self.assertEqual(self.board.read('marker'), '')
+
+    def test_manual_only_needs_no_rail_and_only_explicitly_requests_android_shutdown(self):
+        os.unlink(self.board.vph)
+        p = Process(self.board.args('--manual-only', '--poweroff-cmd', 'echo android-shutdown > ' + self.board.marker,
+                                    *self.socket_args()))
+        self.procs.append(p)
+        self.assertTrue(p.wait_for('manual-only'))
+        self.assertEqual(self.say(b'STATUS\n'), 'OK {"protocol":1,"poweroff":true,"automatic":false}')
+        self.assertEqual(self.say(b'POWEROFF\x00other\n'), '')
+        self.assertEqual(self.board.read('marker'), '')
+        self.assertEqual(self.say(b'POWEROFF\n'), 'OK')
+        self.assertEqual(p.p.wait(timeout=2), 0)
+        self.assertEqual(self.board.read('marker'), 'android-shutdown\n')
+        self.assertEqual(self.board.read('sysrq'), '')
+        self.assertEqual(self.board.read('led'), '')
+        self.assertNotIn('armed', p.events)
+
+    def test_complete_per_unit_calibration_checks_and_replays_without_touching_hardware(self):
+        profile = Path(self.board.dir) / 'profile'
+        fields = ['sparrowprc-v1', 'SPARROWPRC_USRD_S00147_1809060125_Q_', 'test-unit',
+                  '10', '2', '3300000', '3100000', '3400000', '3000000', '100000', '100', '2000']
+        profile.write_text(' '.join(fields))
+        args = ('--sparrow-profile', str(profile), '--expect-serial', 'test-unit')
+        def check(*extra):
+            return subprocess.run([BINARY, *args, '--check-profile', *extra], capture_output=True, timeout=2)
+        self.assertEqual(check().returncode, 0)
+        self.assertNotEqual(check('--expect-serial', 'different-unit').returncode, 0)
+        rc, events, _ = replay([3600000] * 12 + [3200000] * 3 + [2900000], *args)
+        self.assertEqual(rc, 0)
+        self.assertEqual(names(events), ['armed', 'tripped', 'poweroff'])
+        for invalid in [fields[:-1], fields + ['99'], ['another-board'] + fields[1:],
+                        fields[:1] + ['different-firmware'] + fields[2:], fields[:6] + ['3300001'] + fields[7:],
+                        fields[:4] + ['0'] + fields[5:], fields[:5] + ['garbage'] + fields[6:]]:
+            with self.subTest(fields=invalid):
+                profile.write_text(' '.join(invalid))
+                self.assertNotEqual(check().returncode, 0)
+        profile.write_text(' '.join(fields) + '\x00')
+        self.assertNotEqual(check().returncode, 0)
+        profile.write_text(' '.join(fields))
+        profile.chmod(0o666)
+        self.assertNotEqual(check().returncode, 0)
+        profile.chmod(0o600)
+        real = profile.with_name('real')
+        profile.rename(real)
+        profile.symlink_to(real)
+        self.assertNotEqual(check().returncode, 0)
+
+    def test_schema_conversion_produces_a_private_profile_accepted_by_the_native_daemon(self):
+        record = {
+            'schema': 1, 'target': 'sparrowprc', 'firmware': 'SPARROWPRC_USRD_S00147_1809060125_Q_',
+            'serial': 'test-unit', 'rail': '/sys/devices/soc/qpnp-vadc-6/vph_pwr',
+            'interval_ms': 10, 'debounce': 2, 'trip_uv': 3300000, 'hard_uv': 3100000,
+            'recover_uv': 3400000, 'off_uv': 3000000, 'margin_uv': 100000, 'recover_ms': 100, 'hold_ms': 2000,
+        }
+        source = Path(self.board.dir, 'measurements.json')
+        profile = source.with_suffix('.profile')
+        tool = Path(HERE).parent / 'gen_power_profile.py'
+        def invoke(*args):
+            return subprocess.run([sys.executable, '-I', str(tool), '--input', str(source), *args],
+                                  capture_output=True, text=True, timeout=5)
+        source.write_text(json.dumps(record))
+        self.assertEqual(invoke().returncode, 0)
+        self.assertFalse(profile.exists())
+        self.assertEqual(invoke('--output', str(profile)).returncode, 0)
+        self.assertEqual(profile.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(profile.read_text().split()[3:], '10 2 3300000 3100000 3400000 3000000 100000 100 2000'.split())
+        checked = subprocess.run([BINARY, '--sparrow-profile', str(profile), '--expect-serial', record['serial'],
+                                  '--check-profile'], capture_output=True, timeout=2)
+        self.assertEqual(checked.returncode, 0)
+        self.assertNotEqual(invoke('--output', str(profile)).returncode, 0)
+        profile.unlink()
+        for key, value in [('target', 'starfire'), ('rail', '/other/rail'), ('firmware', 'any'), ('serial', 'test\n'),
+                           ('interval_ms', 0), ('debounce', False), ('hold_ms', 3600001), ('trip_uv', record['hard_uv']),
+                           ('extra', 1), ('recover_ms', 0.5)]:
+            with self.subTest(field=key):
+                source.write_text(json.dumps({**record, key: value}))
+                self.assertNotEqual(invoke('--output', str(profile)).returncode, 0)
+                self.assertFalse(profile.exists())
+        for raw in (json.dumps({k: v for k, v in record.items() if k != 'off_uv'}),
+                    json.dumps(record)[:-1] + ', "off_uv": 2999999}', ' ' * 4097):
+            source.write_text(raw)
+            self.assertNotEqual(invoke().returncode, 0)
 
     def test_a_dry_run_answers_but_changes_nothing(self):
         p = self.start('--dry-run', *self.socket_args())

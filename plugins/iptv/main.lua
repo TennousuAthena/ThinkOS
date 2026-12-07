@@ -49,6 +49,7 @@ local attentionLevel = "AWAKE"
 local testing, offlineUntil, reach = false, 0, 0
 local stopped = false
 local saveTimer, renderTimer, testTimer
+local lastRenderJson = nil
 
 local function now() return tos.time.now() or 0 end
 local function tr(key, params) return tos.i18n.t(key, params) end
@@ -320,7 +321,11 @@ local function render()
   end
   if stopped or mine ~= renderGeneration then return end
   shown = map
-  tos.state.set(tos.json.encode({items = rows, tabs = tabLabels(), tab = viewIndex(), current = currentRow(), footer = footer(rows)}))
+  local payload = tos.json.encode({items = rows, tabs = tabLabels(), tab = viewIndex(), current = currentRow(), footer = footer(rows)})
+  if payload ~= lastRenderJson then
+    lastRenderJson = payload
+    tos.state.set(payload)
+  end
 end
 
 -- Background changes (a result of a test, a guide that arrived) wait a moment and then show up together.
@@ -746,9 +751,10 @@ local function nextToTest(t)
   return best, bestChannel
 end
 
-local function recordTest(line, result, err)
+local function recordTest(line, channel, result, err)
   local t = now()
   local verdict = result and judge(result, t)
+  local before = channel and trailing(channel) or nil
   if not result then
     tos.log.warn("iptv: test of a line failed to start: " .. tostring(err))
     records[line.h] = health.unknown(recordOf(line), t)
@@ -767,7 +773,7 @@ local function recordTest(line, result, err)
     return
   end
   scheduleSave()
-  scheduleRender()
+  if not channel or trailing(channel) ~= before then scheduleRender() end
 end
 
 local function testOne()
@@ -778,14 +784,14 @@ local function testOne()
   if cur and not cur.played then return end
   local status = tos.state.get("media.status")
   if status == "buffering" or status == "reconnecting" then return end
-  local line = nextToTest(t)
+  local line, channel = nextToTest(t)
   if not line then return end
   testing = true                                     -- until the verdict is in: judging may ask the network once more
   local generation = listGeneration
   local ok, problem = pcall(function()
     local result, err = tos.media.probe(line.url, probeOptions(line))
     if stopped or generation ~= listGeneration then return end
-    recordTest(line, result, err)
+    recordTest(line, channel, result, err)
   end)
   testing = false
   if not ok then tos.log.warn("iptv: a test of a line failed: " .. tostring(problem)) end

@@ -3,7 +3,6 @@ package moe.kiwi.thinkos
 import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -37,7 +36,7 @@ internal class UpdateRuntimeProbe(private val instrumentation: Instrumentation, 
         val payload = File(directory, "packages/valid.apk").readBytes()
         val fixtureInfo = JSONObject(File(directory, "packages/fixtures.json").readText())
         val silent = instrumentation.context.assets.open("runtime-video.mp4").use { it.readBytes() }
-        val fixture = UpdateFixture()
+        val fixture = UpdateFixture(requireNotNull(UpdateDevice.catalogName))
         val keys = UpdateKeys.parse(UpdateFixture.bytes(fixture.production()))
         val root = File(directory, "runtime")
         val files = ConcurrentHashMap<String, ByteArray>()
@@ -62,9 +61,7 @@ internal class UpdateRuntimeProbe(private val instrumentation: Instrumentation, 
                 else -> UpdateTestOrigin.reply(exchange, files.getValue(path))
             }
         }.use { origin ->
-            val installed = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-            val device = UpdateCatalog.Device(android.os.Build.DEVICE, 27, installed.versionCode,
-                UpdateCatalog.sha256(installed.signatures!!.single().toByteArray()))
+            val device = UpdateDevice.installed(context)
             val document = fixture.catalog(201, url = origin.url("/app.apk")).apply {
                 getJSONObject("release").put("version", fixtureInfo.getString("version")).put("code", fixtureInfo.getInt("code"))
                     .put("signer", device.signer).put("sha256", UpdateCatalog.sha256(payload)).put("size", payload.size)

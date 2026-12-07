@@ -7,6 +7,7 @@ fake guard copies stand in for the real binary, and a fake `date` stands in for 
 import os
 from pathlib import Path
 import stat
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -111,6 +112,7 @@ class Installer(unittest.TestCase):
         self.adb = self.home / 'adb'
         self.modpath = self.home / 'modpath'
         (self.modpath / 'bin').mkdir(parents=True)
+        shutil.copyfile(SYSTEM / 'module-target.sh', self.modpath / 'module-target.sh')
         (self.modpath / 'guard').mkdir()
         (self.modpath / 'bin/updaterd').write_bytes(b'packaged-updater-binary')
         (self.modpath / 'guard/policy').write_bytes(b'thinkos-guard-policy 1\nhealth_ms=900000\npoll_ms=5000\n')
@@ -201,7 +203,7 @@ class Installer(unittest.TestCase):
 
     def test_it_still_refuses_the_wrong_architecture_or_api(self):
         text = (MODULE / 'customize.sh').read_text()
-        self.assertIn('requires 32-bit ARM', text)
+        self.assertIn('thinkos_module_target "$ARCH" "$API"', text)
         self.assertIn('qualified only for Android API 27', text)
 
 

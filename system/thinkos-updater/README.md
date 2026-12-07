@@ -1,6 +1,8 @@
 # ThinkOS Updater
 
-这是设备上的 root 验签与安装服务。源码和构建由开发维护；持久安装及重启由所有者运行安装脚本。没有编译进所有者系统公钥时，HELLO/STATUS 可用，所有修改请求返回 `ERR keys-missing`。不会把测试钥匙当正式根。
+这是设备上的 root 验签与安装服务。源码和构建由开发维护；持久安装及重启由所有者运行安装脚本。没有编译进所有者系统公钥时，发行事务返回 `ERR keys-missing`。本机设置请求独立校验调用者、API 与参数。
+
+SPARROWPRC 原厂 Android 8.1 提供 ARMv7 兼容环境。默认安装核对固件身份，仅开放 HELLO、STATUS、语言授权和时区设置。STATUS 的可用发行钥匙数为 0，更新应用时沿用 Android 的 APK 安装流程。Sparrow 的 power `active` 表示已启用模块且 root 电源服务实际响应 HELLO。自动掉电保护是否已校准和启用，由电源服务的 STATUS 中 `automatic` 单独报告。带两阶段引导守卫的完整事务由所有者在指定备用机上单独验收。见[守卫的备用机步骤](guard/README.md#sparrowprc-备用机验收)。
 
 构建：
 

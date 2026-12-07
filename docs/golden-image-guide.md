@@ -162,3 +162,7 @@ python3 tools/provision.py golden-plan \
 **扫描（字符串）：**没有 Wi-Fi 名、`PreSharedKey`、Mac 主机名。仍有：timesync 模块描述里的 `author=` 是所有者用户名（11 月 6 日起就在）；Magisk 的 su 记录里有调试时执行过的命令（只有命令和路径）。**下次清理前**应在机器还开着时清掉 Magisk 的 su 记录，`golden_clean.sh` 尚未包含这一步（未验证具体做法，不要盲加）。
 
 **交付状态：**读出后没有复位，机器停在 EDL（黑屏）；断电再上电就是第一次开机，进入引导、生成本机的投屏身份。
+
+**2026-11-21 晚再次取 userdata：**机上为稳定版 0.1.47（引导不能误退出、联网即校时）、`timesync` v1.1，其余同上。先真机验证：断网重启后离线 8 分钟，`timesync` 仍在重试；开 Wi-Fi 后 ThinkOS 时钟约 13 秒、系统时钟约 38 秒校准。boot、recovery、system、vendor 与金镜像逐字节相同；`golden.json` 的 userdata 摘要为 `f44e4643…e470`，上一份（0.1.45）在 `golden/old-20261121-0145/`。
+
+扫描结果：没有 Wi-Fi 名、`PreSharedKey`、Mac 主机名。**仍有调试命令记录**：来源已查清是 Magisk 应用自己的 su 日志库 `/data/data/com.topjohnwu.magisk/databases/sulogs.db`（`logs` 表），`golden_clean.sh` 已补上删除它，下次取镜像生效（未在真机上跑过）。另外 Magisk 的 `policies` 表里有 shell（uid 2000）的永久 root 授权：谁授权了 USB 调试就能免确认拿 root。接线维护（`install-updater.sh` 等）依赖它，锁定前台时 Magisk 的确认框可能弹不出来，是否去掉待所有者决定。

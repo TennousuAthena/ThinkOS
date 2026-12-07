@@ -30,9 +30,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** The corner radius of a card in a stack (`docs/04-ui-spec.md` §3), also the radius of the window the stack slides its cards in. */
 private const val CARD_RADIUS_DP = 32f
+private val PATH_KEYS = setOf("path", "sun", "items", "values", "nav")
+private val MEDIA_TYPES = setOf("controls", "video", "seekbar", "nowplaying", "tv")
+private val NATIVE_TYPES = setOf("clock", "form", "icon", "text")
+private val IMAGE_TYPES = setOf("image", "carousel")
+private val ALL_PATHS = setOf("")
+private val MEDIA_TEMPLATE = Binding.compile("{{media}}")
 
 /** One compiled component tree. Only bindings that depend on changed paths are evaluated. */
 internal class ComponentGroup(
@@ -47,17 +54,41 @@ internal class ComponentGroup(
     private val desktop: Boolean = false,
     /** The children stand side by side in equal cells (the sheet's row of toggles) instead of one above the other. */
     private val row: Boolean = false,
+    /** Slot name when hosted inside the `panel` layout (ADR-035); null for all other layouts. */
+    private val panelSlot: String? = null,
 ) : ViewGroup(context) {
+    private class FormTemplates(
+        val subtitle: Binding.Template,
+        val primary: Binding.Template,
+        val secondary: Binding.Template,
+        val back: Binding.Template,
+        val title: Binding.Template,
+        val done: Binding.Template,
+    )
     private class Bound(val view: View, val definition: JSONObject, val template: Binding.Template,
         val renderer: RenderComponent?, val dependencies: List<Binding.Template>) {
         var formatTemplate: Binding.Template? = null
         var zoneTemplates: List<Pair<Binding.Template, Binding.Template?>> = emptyList()
-        fun templates(): List<Binding.Template> = dependencies + listOfNotNull(template, formatTemplate) + zoneTemplates.flatMap { listOfNotNull(it.first, it.second) }
+        var formTemplates: FormTemplates? = null
+        var allDeps: Array<String> = emptyArray()
+        fun freezeDependencies() {
+            val merged = linkedSetOf<String>()
+            for (d in dependencies) merged.addAll(d.dependencies)
+            merged.addAll(template.dependencies)
+            formatTemplate?.let { merged.addAll(it.dependencies) }
+            for ((a, b) in zoneTemplates) {
+                merged.addAll(a.dependencies)
+                b?.let { merged.addAll(it.dependencies) }
+            }
+            allDeps = merged.toTypedArray()
+        }
+        fun affected(paths: Set<String>): Boolean = Binding.anyAffected(allDeps, paths)
     }
     private val strings: (String) -> String? = { key -> events.text(pluginId, key) }
     private val bound = mutableListOf<Bound>()
     private val shape = GradientDrawable().apply { cornerRadius = CARD_RADIUS_DP * resources.displayMetrics.density }
     private var palette = Palette.DARK
+    private var appliedPalette: Palette? = null
     private var embeddedTile: TileView? = null
     private var photoNotice = false
     private var allocation = RenderGeometry.VerticalAllocation(emptyList(), 0, 0)
@@ -75,7 +106,9 @@ internal class ComponentGroup(
     val activeAnimations: Boolean get() = embeddedTile?.activeAnimations == true || bound.any { it.renderer?.animating == true }
     val bottomOverlayInset: Int get() = bound.maxOfOrNull { it.renderer?.bottomOverlayInset ?: 0 } ?: 0
     val ambientAnimations: Boolean get() = embeddedTile?.ambientAnimations == true || bound.any { (it.view as? IconView)?.animating == true }
-    private var signature = ""
+    private var lastOwner: String? = null
+    private var lastDeclaration: JSONObject? = null
+    private var signature: String? = null
     private var active = false
 
     init {
@@ -94,13 +127,16 @@ internal class ComponentGroup(
             when (value) {
                 is JSONObject -> value.keys().forEach { visit(value.opt(it), it) }
                 is JSONArray -> for (i in 0 until value.length()) visit(value.opt(i))
-                is String -> result += Binding.compile(if (key in setOf("path", "sun", "items", "values", "nav") && "{{" !in value) "{{$value}}" else value)
+                is String -> {
+                    if (key in PATH_KEYS && "{{" !in value) result += Binding.compile("{{$value}}")
+                    else if ("{{" in value) result += Binding.compile(value)
+                }
             }
         }
         visit(definition)
         // Functional media controls consume the OS-owned state without asking plugins to
         // invent redundant bindings just to refresh a play/pause icon or video visibility.
-        if (definition.optString("type") in setOf("controls", "video", "seekbar", "nowplaying", "tv")) result += Binding.compile("{{media}}")
+        if (definition.optString("type") in MEDIA_TYPES) result += MEDIA_TEMPLATE
         return result
     }
 
@@ -115,19 +151,34 @@ internal class ComponentGroup(
             embeddedTile!!.colors(palette); embeddedTile!!.active(active)
             return
         }
-        embeddedTile?.let { it.active(false); removeView(it); embeddedTile = null; signature = ""; if (card) { background = shape; clipToOutline = true } }
-        val definitions = children(declaration)
-        val nextSignature = owner + ":" + definitions.joinToString { it.toString() }
-        if (nextSignature != signature) {
+        embeddedTile?.let { it.active(false); removeView(it); embeddedTile = null; lastOwner = null; lastDeclaration = null; signature = null; if (card) { background = shape; clipToOutline = true } }
+        val sameIdentity = lastOwner == owner && lastDeclaration === declaration
+        val rebuild = if (sameIdentity) {
+            false
+        } else if (lastDeclaration == null) {
+            true
+        } else {
+            val prevSig = signature ?: (lastOwner + ":" + children(lastDeclaration!!).joinToString { it.toString() }).also { signature = it }
+            val nextSig = owner + ":" + children(declaration).joinToString { it.toString() }
+            if (nextSig != prevSig) { signature = nextSig; true } else false
+        }
+        if (rebuild) {
+            val definitions = children(declaration)
             removeAllViews()
             bound.clear()
             definitions.forEach { def ->
                 InputTrace.componentSpan(def.optString("type")) { addComponent(def) }
             }
-            signature = nextSignature
+            lastOwner = owner
+            lastDeclaration = declaration
+            if (sameIdentity) signature = null
+            appliedPalette = null
             requestLayout()
+        } else if (!sameIdentity) {
+            lastOwner = owner
+            lastDeclaration = declaration
         }
-        bind(pluginId, setOf(""), force = true)
+        bind(pluginId, ALL_PATHS, force = true)
         colors(palette)
     }
 
@@ -135,7 +186,7 @@ internal class ComponentGroup(
         val renderer = if(desktop && def.optString("type")=="clock" && def.optString("style")=="analog") AeroClockView(context) else BuiltinComponents.create(context, def, compact, pluginId,
             images = { image -> events.component(context, pluginId, image) }) { event, index ->
             events.send(pluginId, "tap", if (index == null) listOf(event) else listOf(event, index))
-        } ?: if (def.optString("type") !in setOf("clock", "form", "icon", "text")) events.component(context, pluginId, def) else null
+        } ?: if (def.optString("type") !in NATIVE_TYPES) events.component(context, pluginId, def) else null
         val view = renderer?.view ?: when (def.optString("type")) {
             "clock" -> ClockView(context, def, compact)
             "form" -> FormView(context, formHost)
@@ -147,12 +198,24 @@ internal class ComponentGroup(
                 ellipsize = TextUtils.TruncateAt.END
                 val style = def.optString("style", "body")
                 textSize = when (style) { "display" -> TextScale.DISPLAY; "title" -> TextScale.TITLE; "caption" -> TextScale.CAPTION; else -> TextScale.BODY }
-                typeface = Typeface.create(when (style) { "display" -> "sans-serif-light"; "title" -> "sans-serif-medium"; else -> "sans-serif" }, Typeface.NORMAL)
+                typeface = when {
+                    panelSlot == "footer" -> PageTypefaces.medium
+                    style == "display" -> PageTypefaces.light
+                    style == "title" -> PageTypefaces.medium
+                    else -> PageTypefaces.regular
+                }
                 fontFeatureSettings = "tnum"
+                if (panelSlot == "footer") {
+                    val padH = (14 * resources.displayMetrics.density).toInt()
+                    setPadding(padH, 0, padH, 0)
+                    background = PanelPillDrawable(resources.displayMetrics.density)
+                } else if (panelSlot == "header") {
+                    maxLines = 1
+                }
             }
             else -> error("OS renderer unavailable: ${def.optString("type")}")
         }
-        if (card && def.optString("type") in setOf("image", "carousel")) {
+        if (card && def.optString("type") in IMAGE_TYPES) {
             view.outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: android.graphics.Outline) {
                     outline.setRoundRect(0, 0, view.width, view.height, (CARD_RADIUS_DP - 24f) * resources.displayMetrics.density)
@@ -174,7 +237,17 @@ internal class ComponentGroup(
             item.zoneTemplates = (0 until (zones?.length() ?: 0)).mapNotNull { zones?.optJSONObject(it) }.map { zone ->
                 Binding.compile(zone.optString("timezone")) to zone.optString("label").takeIf { it.isNotEmpty() }?.let(Binding::compile)
             }
+        } else if (view is FormView) {
+            item.formTemplates = FormTemplates(
+                subtitle = Binding.compile(def.optString("subtitle")),
+                primary = Binding.compile(def.optString("primary")),
+                secondary = Binding.compile(def.optString("secondary")),
+                back = Binding.compile(def.optString("back")),
+                title = Binding.compile(def.optString("title")),
+                done = Binding.compile(def.optString("done")),
+            )
         }
+        item.freezeDependencies()
         if (renderer?.handlesTap != true && view !is FormView) def.optString("tap").takeIf { it.isNotBlank() }?.let { event ->
             if (view is TextView) view.minimumHeight = (48 * resources.displayMetrics.density).toInt()
             view.setOnClickListener { events.send(pluginId, "tap", listOf(event)) }
@@ -192,10 +265,11 @@ internal class ComponentGroup(
         if (changedPlugin != pluginId) return
         val snapshot = state(pluginId)
         for (item in bound) {
-            if (!force && item.templates().none { it.affected(paths) }) continue
-            val next = item.template.render(snapshot, variant(), strings)
+            if (!force && !item.affected(paths)) continue
+            val currentVariant = variant()
+            val next = item.template.render(snapshot, currentVariant, strings)
             val renderer = item.renderer
-            if (renderer != null) { renderer.bind(snapshot, variant(), strings); continue }
+            if (renderer != null) { renderer.bind(snapshot, currentVariant, strings); continue }
             when (val view = item.view) {
                 is TextView -> {
                     view.visibility = if (next.isEmpty()) GONE else VISIBLE
@@ -211,16 +285,20 @@ internal class ComponentGroup(
                 is ClockView -> {
                     view.clockStyle = next
                     view.setSun(Binding.lookup(snapshot, item.definition.optString("sun")) as? JSONObject)
-                    item.formatTemplate?.let { view.setFormat(it.render(snapshot, variant(), strings)) }
+                    item.formatTemplate?.let { view.setFormat(it.render(snapshot, currentVariant, strings)) }
                     view.setZones(item.zoneTemplates.mapNotNull { (id, label) ->
-                        val zone = id.render(snapshot, variant(), strings).trim()
-                        if (zone.isEmpty()) null else ClockZone(zone, label?.render(snapshot, variant(), strings)?.takeIf(String::isNotBlank))
+                        val zone = id.render(snapshot, currentVariant, strings).trim()
+                        if (zone.isEmpty()) null else ClockZone(zone, label?.render(snapshot, currentVariant, strings)?.takeIf(String::isNotBlank))
                     })
                 }
                 is FormView -> {
-                    fun label(key: String) = Binding.compile(item.definition.optString(key)).render(snapshot, variant(), strings)
-                    view.setSetup(item.definition.has("primary"), item.definition.optString("tap"), label("subtitle"), label("primary"), label("secondary"), label("back"))
-                    view.setHeader(Binding.compile(item.definition.optString("title")).render(snapshot, variant(), strings), Binding.compile(item.definition.optString("done")).render(snapshot, variant(), strings))
+                    val ft = item.formTemplates!!
+                    view.setSetup(item.definition.has("primary"), item.definition.optString("tap"),
+                        ft.subtitle.render(snapshot, currentVariant, strings),
+                        ft.primary.render(snapshot, currentVariant, strings),
+                        ft.secondary.render(snapshot, currentVariant, strings),
+                        ft.back.render(snapshot, currentVariant, strings))
+                    view.setHeader(ft.title.render(snapshot, currentVariant, strings), ft.done.render(snapshot, currentVariant, strings))
                     view.setNavigation(Binding.lookup(snapshot, item.definition.optString("nav")) as? JSONObject)
                     view.setFields(Binding.lookup(snapshot, item.definition.optString("path")) as? JSONArray ?: JSONArray())
                 }
@@ -228,6 +306,8 @@ internal class ComponentGroup(
         }
     }
     fun colors(value: Palette) {
+        if (appliedPalette == value) return
+        appliedPalette = value
         palette = value
         embeddedTile?.let { it.colors(value); return }
         if (card) shape.setColor(value.surface)
@@ -235,8 +315,16 @@ internal class ComponentGroup(
             item.renderer?.colors(value)
             when (val view = item.view) {
                 is TextView -> {
-                    view.setTextColor(if (photoNotice) Color.WHITE else if (item.definition.optString("style") in setOf("body", "caption")) value.secondary else value.primary)
-                    view.gravity = if (photoNotice) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+                    val style = item.definition.optString("style")
+                    view.setTextColor(when {
+                        photoNotice -> Color.WHITE
+                        panelSlot == "footer" || panelSlot == "update" -> PanelStyle.offLabel(value)
+                        panelSlot == "media" -> value.primary
+                        style == "body" || style == "caption" -> value.secondary
+                        else -> value.primary
+                    })
+                    view.gravity = if (photoNotice || panelSlot == "header" || panelSlot == "update") Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+                    (view.background as? PanelPillDrawable)?.palette = value
                     if (photoNotice) view.setShadowLayer(2 * resources.displayMetrics.density, 0f, 1f, 0x99000000.toInt())
                     else view.paint.clearShadowLayer()
                 }
@@ -249,6 +337,7 @@ internal class ComponentGroup(
     fun photoNotice(value: Boolean) {
         if (photoNotice == value) return
         photoNotice = value
+        appliedPalette = null
         colors(palette)
     }
     fun night(amount: Float) { embeddedTile?.night(amount) }
@@ -337,16 +426,28 @@ internal class ComponentGroup(
     fun noticeLines() { (bound.singleOrNull()?.view as? TextView)?.let { it.maxLines = 2; it.ellipsize = android.text.TextUtils.TruncateAt.END } }
     val onlyTabs: Boolean get() = bound.filter { it.view.visibility != GONE }.all { it.definition.optString("type") == "tabs" }
     val hasContent: Boolean get() = embeddedTile != null || bound.any { it.view.visibility != GONE }
-    /** Width of one cell in a row of [count] children inside [inner] pixels: equal cells, never wider than a toggle needs. */
-    private fun cellWidth(inner: Int, count: Int) = minOf(inner / count.coerceAtLeast(1), (104 * resources.displayMetrics.density).toInt())
-
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec); val h = MeasureSpec.getSize(heightMeasureSpec)
         embeddedTile?.let { it.measure(widthMeasureSpec, heightMeasureSpec); setMeasuredDimension(w, h); return }
         if (row) {
-            val cell = cellWidth(w, PanelGeometry.quickColumns(bound.size))
-            val cellHeight = h / PanelGeometry.quickRows(bound.size)
-            bound.forEach { it.view.measure(MeasureSpec.makeMeasureSpec(cell, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(cellHeight, MeasureSpec.EXACTLY)) }
+            val columns = PanelGeometry.quickColumns(bound.size)
+            val rows = PanelGeometry.quickRows(bound.size)
+            val compactGrid = rows >= 2 && h / resources.displayMetrics.density < 140f
+            val gap = PanelGeometry.gridGapPx(resources.displayMetrics.density, compactGrid)
+            val cellW = ((w - gap * (columns - 1)) / columns).coerceAtLeast(0)
+            val cellH = ((h - gap * (rows - 1)) / rows).coerceAtLeast(0)
+            bound.forEach { it.view.measure(MeasureSpec.makeMeasureSpec(cellW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(cellH, MeasureSpec.EXACTLY)) }
+            setMeasuredDimension(w, h)
+            return
+        }
+        if (panelSlot == "footer") {
+            val view = bound.singleOrNull()?.view
+            if (view != null && view.visibility != GONE) {
+                val dp = resources.displayMetrics.density
+                val desired = (singleTextWidth()?.plus((4 * dp).toInt()) ?: w).coerceIn(minOf(w, (96 * dp).toInt()), w)
+                val pillW = if (w - desired >= (16 * dp).toInt()) desired else w
+                view.measure(MeasureSpec.makeMeasureSpec(pillW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+            }
             setMeasuredDimension(w, h)
             return
         }
@@ -356,7 +457,11 @@ internal class ComponentGroup(
         val dense = innerH / resources.displayMetrics.density < 340 && visible.size >= 4
         val weights = visible.map { item -> (item.definition.opt("weight") as? Number)?.toDouble() ?: item.renderer?.defaultWeight
             ?: if (item.view is ClockView || item.view is FormView) 1.0 else 0.0 }
-        visible.forEach { item ->
+        val exactW = MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY)
+        // RenderGeometry.verticalHeights ignores intrinsic height for positive finite weights; skipping their
+        // AT_MOST probe avoids measuring ListView/GridView/FormView trees twice.
+        val intrinsicHeights = List(visible.size) { index ->
+            val item = visible[index]
             (item.view as? TextView)?.let { text ->
                 text.textSize = when (item.definition.optString("style", "body")) {
                     "display" -> if (dense) TextScale.TITLE else TextScale.DISPLAY
@@ -365,28 +470,56 @@ internal class ComponentGroup(
                     else -> TextScale.BODY
                 }
             }
-            val maxH = if (item.view is IconView) minOf(innerH, (52 * resources.displayMetrics.density).toInt()) else innerH
-            item.view.measure(MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(maxH,
-                if (item.view is IconView) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST))
+            val wgt = weights[index]
+            if (wgt.isFinite() && wgt > 0.0) 0
+            else {
+                val maxH = if (item.view is IconView) minOf(innerH, (52 * resources.displayMetrics.density).toInt()) else innerH
+                item.view.measure(exactW, MeasureSpec.makeMeasureSpec(maxH,
+                    if (item.view is IconView) MeasureSpec.EXACTLY else MeasureSpec.AT_MOST))
+                item.view.measuredHeight
+            }
         }
-        allocation = RenderGeometry.verticalHeights(innerH, visible.map { it.view.measuredHeight }, weights, ((if (dense) 6 else 12) * resources.displayMetrics.density).toInt())
-        visible.forEachIndexed { index, item -> item.view.measure(MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(allocation.heights[index], MeasureSpec.EXACTLY)) }
+        val gap = if (panelSlot == "levels") {
+            val compactLevels = visible.size >= 2 && innerH / resources.displayMetrics.density < 115f
+            PanelGeometry.gridGapPx(resources.displayMetrics.density, compactLevels)
+        } else ((if (dense) 6 else 12) * resources.displayMetrics.density).toInt()
+        allocation = RenderGeometry.verticalHeights(innerH, intrinsicHeights, weights, gap)
+        visible.forEachIndexed { index, item ->
+            val targetH = allocation.heights[index]
+            val wgt = weights[index]
+            val weighted = wgt.isFinite() && wgt > 0.0
+            if (weighted || item.view.measuredHeight != targetH || item.view.measuredWidth != innerW) {
+                item.view.measure(exactW, MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY))
+            }
+        }
         setMeasuredDimension(w, h)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         embeddedTile?.let { it.layout(0, 0, width, height); return }
         if (row) {
             val columns = PanelGeometry.quickColumns(bound.size)
-            val cell = cellWidth(width, columns)
-            val cellHeight = height / PanelGeometry.quickRows(bound.size)
-            val start = (width - cell * columns) / 2
+            val rows = PanelGeometry.quickRows(bound.size)
+            val compactGrid = rows >= 2 && height / resources.displayMetrics.density < 140f
+            val gap = PanelGeometry.gridGapPx(resources.displayMetrics.density, compactGrid)
+            val cellW = ((width - gap * (columns - 1)) / columns).coerceAtLeast(0)
+            val cellH = ((height - gap * (rows - 1)) / rows).coerceAtLeast(0)
+            val startX = (width - (cellW * columns + gap * (columns - 1))) / 2
+            val startY = (height - (cellH * rows + gap * (rows - 1))) / 2
             val mirrored = layoutDirection == LAYOUT_DIRECTION_RTL
             bound.forEachIndexed { index, item ->
                 val column = index % columns
-                val x = start + (if (mirrored) columns - 1 - column else column) * cell
-                val y = index / columns * cellHeight
-                item.view.layout(x, y, x + cell, y + cellHeight)
+                val col = if (mirrored) columns - 1 - column else column
+                val x = startX + col * (cellW + gap)
+                val y = startY + (index / columns) * (cellH + gap)
+                item.view.layout(x, y, x + cellW, y + cellH)
+            }
+            return
+        }
+        if (panelSlot == "footer") {
+            val view = bound.singleOrNull()?.view
+            if (view != null && view.visibility != GONE) {
+                val left = (width - view.measuredWidth) / 2
+                view.layout(left, 0, left + view.measuredWidth, height)
             }
             return
         }
@@ -480,18 +613,26 @@ private class StackSlot(context: Context, private val group: (Int) -> ComponentG
         val incoming = preview ?: return
         val commit = abs(offset) > height * .2f || abs(velocity) > 700 * resources.displayMetrics.density && offset * velocity > 0
         val old = current ?: return
+        val span = direction * height.toFloat()
+        springs.removeAll { !it.isRunning }
         if (commit) {
             index = Math.floorMod(index + direction, count)
             current = incoming
             old.active(false)
             incoming.active(active)
             preview = null
-            springs += Motion.spring(old.translationY, -direction * height.toFloat(), velocity, { old.translationY = it }) { removeView(old); settled() }
-            springs += Motion.spring(incoming.translationY, 0f, velocity, { incoming.translationY = it }) { settled() }
+            springs += Motion.settle(incoming.translationY, 0f, velocity, { pos ->
+                val snapped = pos.roundToInt().toFloat()
+                incoming.translationY = snapped
+                old.translationY = snapped - span
+            }) { removeView(old); settled() }
         } else {
             preview = null
-            springs += Motion.spring(old.translationY, 0f, velocity, { old.translationY = it }) { settled() }
-            springs += Motion.spring(incoming.translationY, direction * height.toFloat(), velocity, { incoming.translationY = it }) { removeView(incoming); settled() }
+            springs += Motion.settle(old.translationY, 0f, velocity, { pos ->
+                val snapped = pos.roundToInt().toFloat()
+                old.translationY = snapped
+                incoming.translationY = snapped + span
+            }) { removeView(incoming); settled() }
         }
     }
     fun cancel() {
@@ -529,7 +670,9 @@ internal class PageView(
     private var tileBoxes = emptyList<RenderGeometry.Box?>()
     private var droppedWarning = ""
     private var night = 0f
+    private var appliedNight = Float.NaN
     private var palette = Palette.DARK
+    private var appliedPalette: Palette? = null
     private var definitions = mutableMapOf<String, String>()
     private val stackItems = mutableMapOf<String, JSONArray>()
     private var dragging: StackSlot? = null
@@ -547,7 +690,7 @@ internal class PageView(
     private var active = false
     fun active(value: Boolean) { if (!value) cadence.reset(); active = value; aero?.active(value); groups.values.forEach { it.active(value) }; stacks.values.forEach { it.active(value) }; tiles.values.forEach { it.active(value && it.visibility == VISIBLE) } }
     private val layout get() = page.view.optString("layout")
-    val opaque: Boolean get() = layout in setOf("tiles", "aero") || photoStage || videoStage
+    val opaque: Boolean get() = layout == "tiles" || layout == "aero" || photoStage || videoStage
     /** Content lists and forms need a quiet backdrop; this is computed only when the declaration changes. */
     private var quietBackdrop = false
     val coversAmbient: Boolean get() = opaque || quietBackdrop
@@ -580,6 +723,8 @@ internal class PageView(
             groups.clear()
             stacks.clear()
             definitions.clear()
+            appliedPalette = null
+            appliedNight = Float.NaN
             contentDriftX = 0; contentDriftY = 0
         }
         previousLayout = layout
@@ -636,18 +781,33 @@ internal class PageView(
                 val (owner, definition, opens) = resolveStackItem(page.pluginId, declared, widgets, "glance")
                 val signature = "$owner:$definition:$opens"
                 if (definitions[name] != signature) {
-                    val group = groups.getOrPut(name) {
-                        ComponentGroup(context, owner, definition, state, { variant }, false, false, events, row = roles[name] == "row").also { addView(it) }
+                    val existing = groups[name]
+                    if (existing == null) {
+                        val group = ComponentGroup(context, owner, definition, state, { variant }, false, false, events,
+                            row = roles[name] == "row", panelSlot = if (layout == "panel") name else null)
+                        group.opens = opens
+                        group.colors(palette)
+                        groups[name] = group
+                        addView(group)
+                    } else {
+                        existing.opens = opens
+                        existing.update(owner, definition)
+                        existing.colors(palette)
                     }
-                    group.opens = opens
-                    group.update(owner, definition)
-                    group.colors(palette)
                     definitions[name] = signature
                 }
             }
         }
     }
-    fun night(amount: Float) { night = amount; aero?.night(amount); tiles.values.forEach { it.night(amount) }; groups.values.forEach { it.night(amount) }; stacks.values.forEach { it.night(amount) } }
+    fun night(amount: Float) {
+        if (appliedNight == amount) return
+        appliedNight = amount
+        night = amount
+        aero?.night(amount)
+        tiles.values.forEach { it.night(amount) }
+        groups.values.forEach { it.night(amount) }
+        stacks.values.forEach { it.night(amount) }
+    }
     fun bind(pluginId: String, paths: Set<String>) {
         aero?.bind(pluginId,paths)
         groups.values.forEach { it.bind(pluginId, paths) }
@@ -659,7 +819,16 @@ internal class PageView(
         }
     }
     // The tile page is always the dark Start screen, whatever the theme (ADR-028).
-    fun colors(value: Palette) { palette = value; applyBackdrop(); aero?.colors(value); groups.values.forEach { it.colors(value) }; stacks.values.forEach { it.colors(value) }; tiles.values.forEach { it.colors(Palette.DARK) } }
+    fun colors(value: Palette) {
+        if (appliedPalette == value) return
+        appliedPalette = value
+        palette = value
+        applyBackdrop()
+        aero?.colors(value)
+        groups.values.forEach { it.colors(value) }
+        stacks.values.forEach { it.colors(value) }
+        tiles.values.forEach { it.colors(Palette.DARK) }
+    }
     private fun applyBackdrop() {
         if (layout != "tiles") { background = null; backdrop = null; return }
         val wanted = TileBackdrop.Variant.of(events.tilesBackground)
@@ -673,7 +842,7 @@ internal class PageView(
     private fun ensureTitle() {
         val view = title ?: TextView(context).apply {
             setTextColor(0xf2ffffff.toInt())
-            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+            typeface = PageTypefaces.thin
             includeFontPadding = false
             maxLines = 1
             gravity = Gravity.START or Gravity.TOP
@@ -754,9 +923,13 @@ internal class PageView(
     fun tick(now: Long, attention: Attention) {
         aero?.tick(now,attention)
         groups.values.forEach { it.tick(now, attention) }; stacks.values.forEach { it.tick(now, attention) }
-        tiles.values.filter { it.visibility == VISIBLE }.forEach { it.tick(now, attention) }
+        if (tiles.isNotEmpty()) {
+            for (tile in tiles.values) if (tile.visibility == VISIBLE) tile.tick(now, attention)
+        }
+        val hasAnyTiles = tiles.isNotEmpty() || stacks.isNotEmpty() || groups.values.any { it.tileViews().isNotEmpty() }
+        if (!hasAnyTiles) return
         val visible = liveTiles()
-        val allowed = active && events.tilesLive && attention in setOf(Attention.AWAKE, Attention.ENGAGED)
+        val allowed = active && events.tilesLive && (attention == Attention.AWAKE || attention == Attention.ENGAGED)
         if (!allowed) visible.forEach { it.stopFlip() }
         cadence.select(now, allowed, events.tilesIntervalMillis, visible.map { it.canFlip }, visible.any { it.flipping })?.let { visible[it].flip() }
     }
@@ -856,7 +1029,7 @@ internal class PageView(
             else Rect(edge, edge + heroHeight, spec.width - edge, spec.height - edge)
         }
         if (role == "stack") return spec.stack(slotNames.indexOf(name))
-        if (layout == "stage" && role in setOf("header", "over") && groups[name]?.floatingClock == true) {
+        if (layout == "stage" && (role == "header" || role == "over") && groups[name]?.floatingClock == true) {
             val box = RenderGeometry.photoClock(spec.width, spec.height, spec.density)
             return Rect(box.left, box.top, box.right, box.bottom)
         }
@@ -873,7 +1046,7 @@ internal class PageView(
         val header = groups.any { (name, group) -> roles[name] == "header" && group.hasContent }
         val footer = groups.any { (name, group) -> roles[name] == "footer" && group.hasContent }
         // A split with only navigation in its lead needs one row in either orientation.
-        if (layout == "split" && role in setOf("lead", "main") && groups["lead"]?.onlyTabs == true) {
+        if (layout == "split" && (role == "lead" || role == "main") && groups["lead"]?.onlyTabs == true) {
             val box = RenderGeometry.slot("focus", "content", spec.width, spec.height, spec.density, header, footer)
             val end = if (groups["lead"]?.hasContent == true) minOf(box.bottom, box.top + spec.dp(48f)) else box.top
             return if (role == "lead") Rect(box.left, box.top, box.right, end) else Rect(box.left, end, box.right, box.bottom)
@@ -896,7 +1069,7 @@ internal class PageView(
     private fun hasMedia(): Boolean = groups.containsKey("media") && (state(page.pluginId).optJSONObject("media")?.optInt("count", 0) ?: 0) > 0
     private fun panelPlan(): PanelGeometry.Plan = PanelGeometry.plan(screenWidth, screenHeight, resources.displayMetrics.density,
         groups.containsKey("header"), groups.containsKey("quick"), groups["levels"]?.components ?: 0, hasMedia(), groups.containsKey("footer"),
-        groups["footer"]?.singleTextWidth()?.plus((16 * resources.displayMetrics.density).toInt()),
+        groups["footer"]?.singleTextWidth()?.plus((4 * resources.displayMetrics.density).toInt()),
         update = groups["update"]?.hasContent == true, quickCount = groups["quick"]?.components ?: 0)
     fun panelTextMetrics(): JSONObject = JSONObject().apply {
         for (name in listOf("header", "footer", "update")) groups[name]?.singleTextMetrics()?.let { put(name, it) }
@@ -956,8 +1129,10 @@ internal class PageView(
             view.measure(MeasureSpec.makeMeasureSpec(box?.width ?: 0, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(box?.height ?: 0, MeasureSpec.EXACTLY))
         }
         val dropped = tileBoxes.indices.filter { tileBoxes[it] == null }
-        val warning = "$w:$h:$tileItems:$dropped"
-        if (dropped.isNotEmpty() && droppedWarning != warning) { android.util.Log.w("ThinkOS", "tiles dropped (no space): $dropped on ${page.key}"); droppedWarning = warning }
+        if (dropped.isNotEmpty()) {
+            val warning = "$w:$h:$tileItems:$dropped"
+            if (droppedWarning != warning) { android.util.Log.w("ThinkOS", "tiles dropped (no space): $dropped on ${page.key}"); droppedWarning = warning }
+        }
         setMeasuredDimension(w, h)
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {

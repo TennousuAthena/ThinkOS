@@ -26,9 +26,12 @@ internal class TabsComponent(context: Context, private val definition: JSONObjec
     private val event = definition.optString("tap")
     private val current = ScalarBinding(definition.opt("current"))
     private val track = GradientDrawable().apply { cornerRadius = 24 * dp }
+    private val selectedPill = GradientDrawable().apply { cornerRadius = 20 * dp }
     private var palette = Palette.DARK
+    private var appliedPalette: Palette? = null
     private var labels = emptyList<String>()
     private var selected = 0
+    private var appliedSelected = -1
 
     init {
         orientation = HORIZONTAL
@@ -47,6 +50,7 @@ internal class TabsComponent(context: Context, private val definition: JSONObjec
         selected = current.number(snapshot, variant, strings)?.toInt() ?: 0
         if (next != labels) {
             labels = next
+            appliedSelected = -1
             removeAllViews()
             next.forEachIndexed { index, label ->
                 val tab = TabView(context).apply {
@@ -54,7 +58,7 @@ internal class TabsComponent(context: Context, private val definition: JSONObjec
                     gravity = Gravity.CENTER
                     includeFontPadding = false
                     maxLines = 1
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    typeface = PageTypefaces.medium
                     setAutoSizeTextTypeUniformWithPresetSizes(intArrayOf(TextScale.CAPTION.toInt(), TextScale.BODY.toInt()), TypedValue.COMPLEX_UNIT_SP)
                     setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0)
                     isClickable = true
@@ -90,16 +94,24 @@ internal class TabsComponent(context: Context, private val definition: JSONObjec
         override fun performLongClick(): Boolean = super.performLongClick().also { if (it) click.longPressed() }
     }
 
-    override fun colors(value: Palette) { palette = value; paint() }
+    override fun colors(value: Palette) {
+        if (palette == value && appliedPalette == value) return
+        palette = value
+        paint()
+    }
 
     private fun paint() {
+        if (appliedPalette == palette && appliedSelected == selected) return
+        appliedPalette = palette
+        appliedSelected = selected
         track.setColor(palette.surface)
+        selectedPill.setColor(palette.accent)
         val on = CoverTone.on(palette.accent)
         for (i in 0 until childCount) {
             val tab = getChildAt(i) as TextView
             val here = i + 1 == selected
             tab.setTextColor(if (here) on else palette.secondary)
-            tab.background = if (here) GradientDrawable().apply { cornerRadius = 20 * dp; setColor(palette.accent) } else null
+            tab.background = if (here) selectedPill else null
             tab.isSelected = here
         }
     }

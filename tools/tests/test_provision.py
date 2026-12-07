@@ -34,6 +34,18 @@ class DeviceVerificationTest(unittest.TestCase):
             self.assertFalse(all(provision.checks(properties).values()))
         self.assertFalse(any(provision.checks({}).values()))
 
+    def test_sparrowprc_is_an_independent_stock_target_with_a_32_bit_runtime(self):
+        properties = {'ro.product.board': 'msm8953', 'ro.product.device': 'msm8953_64',
+                      'ro.build.version.sdk': '27', 'ro.build.version.incremental': provision.SPARROW_BUILD,
+                      'ro.product.cpu.abilist': 'arm64-v8a,armeabi-v7a,armeabi'}
+        self.assertTrue(all(provision.checks(properties, 'sparrowprc').values()))
+        self.assertFalse(all(provision.checks(properties, 'starfire').values()))
+        for key, value in (('ro.product.board', 'other'), ('ro.product.device', 'other'),
+                           ('ro.build.version.incremental', 'SPARROWPRC_unknown'),
+                           ('ro.product.cpu.abilist', 'arm64-v8a'), ('ro.build.version.sdk', '28')):
+            with self.subTest(key=key):
+                self.assertFalse(all(provision.checks({**properties, key: value}, 'sparrowprc').values()))
+
     def test_only_armv7_and_its_optional_armeabi_alias_are_accepted(self):
         for value in ('armeabi-v7a', 'armeabi-v7a,armeabi'):
             properties = self.properties(); properties['ro.product.cpu.abilist'] = value
@@ -154,6 +166,36 @@ class LocalProvisioningTest(unittest.TestCase):
         writes = [item for item in report['steps'] if 'owner' in item['step'] or 'reboot' in item['step']]
         self.assertTrue(all(item['manual'] for item in writes))
 
+    def test_sparrow_stock_install_needs_only_apk_and_cannot_offer_starfire_images(self):
+        args = self.release_args('install')
+        del args[args.index('--updater'):args.index('--language-permission')]
+        args += ['--target', 'sparrowprc']
+        with patch('provision.subprocess.run') as run:
+            code, plan = self.invoke(args)
+            self.assertEqual(0, code)
+            self.assertEqual({'apk'}, set(plan['inputs']))
+            self.assertTrue(any(item['step'] == 'install-release-apk' for item in plan['steps']))
+            self.assertIn('qualify-sparrow-boot-and-framework', [item['step'] for item in plan['steps'] if item['manual']])
+            for item in plan['steps']:
+                self.assertNotIn('edl', item.get('command', []))
+                self.assertNotIn('sideload', item.get('command', []))
+                self.assertNotIn('updater-owner-install', item['step'])
+            self.reject(args + ['--resources', str(self.work)])
+            self.reject(args + ['--updater', str(self.work / 'unknown.zip')])
+            run.assert_not_called()
+
+    def test_sparrow_apply_checks_the_firmware_before_the_first_write(self):
+        args = self.release_args('batch')
+        del args[args.index('--updater'):args.index('--language-permission')]
+        def other_rom(command, **kwargs):
+            self.assertEqual(command[3:5], ['shell', 'getprop'])
+            return subprocess.CompletedProcess(command, 0, '', '')
+        with patch('provision.release_tool.inspect_apk', return_value={'version': '4.2.0'}), \
+                patch('provision.subprocess.run', side_effect=other_rom):
+            code, report = self.invoke(args + ['--target', 'sparrowprc', '--apply-app'])
+        self.assertEqual(1, code)
+        self.assertTrue(all(not device['applied'] for device in report['devices']))
+
     def test_full_install_includes_every_manual_stage_and_verifies_fixed_sources(self):
         args = self.release_args('install') + ['--resources', str(self.work), '--dry-run']
         source = self.put('source.zip', b'pinned resource')
@@ -225,7 +267,7 @@ class LocalProvisioningTest(unittest.TestCase):
             self.assertIsInstance(command, list); self.assertNotIn('shell', kwargs)
             commands.append(command)
             return subprocess.CompletedProcess(command, 0, 'Success\n', '')
-        good = lambda serial: {'serial': serial, 'ok': True, 'checks': {}, 'properties': {}}
+        good = lambda serial, target: {'serial': serial, 'ok': True, 'checks': {}, 'properties': {}}
         with patch('provision.release_tool.verify'), patch('provision.release_tool.inspect_apk', return_value={'version': '4.2.0', 'code': 4002000}), patch('provision.verify', side_effect=good), patch('provision.subprocess.run', side_effect=run):
             code, report = self.invoke(args)
         self.assertEqual(0, code); self.assertTrue(report['app_phase_only']); self.assertFalse(report['complete'])

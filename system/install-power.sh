@@ -5,15 +5,14 @@
 #
 # 做的事：构建模块包 → 推到设备的 /sdcard/Download → 用 Magisk 安装（`magisk --install-module`，设备文档里写明直接写 /data/adb 会被拦截）。
 # 装完要重启设备才生效。卸载：在 Magisk 应用的“模块”里移除，再重启。
-# 装之前先做 docs/40-power-loss.md §5 的拔线实验，用实测的曲线确认或调整 powerd 的阈值。
+# 自动掉电保护的校准和验收见 docs/40-power-loss.md。Sparrow 可单独使用手动关机服务。
 set -euo pipefail
 cd "$(dirname "$0")"
 SERIAL="${1:-${ANDROID_SERIAL:-HUA0BWUT}}"
 export ADB_MDNS=0
 ./build-power.sh >/dev/null
-ZIP=$(ls -t build/thinkos-power-*.zip | head -1)
+ZIP="build/thinkos-power-$(sed -n 's/^version=//p' thinkos-power/module.prop).zip"
 adb -s "$SERIAL" push "$ZIP" /sdcard/Download/ >/dev/null
 adb -s "$SERIAL" shell "su -c 'magisk --install-module /sdcard/Download/$(basename "$ZIP")'"
 echo
-echo "已装好 $(basename "$ZIP")。重启设备后生效（adb 重启后可能要 2–3 分钟才回来）。"
-echo "验证：adb shell 'su -c \"pgrep -l powerd\"'；日志：adb logcat -s ThinkOS-powerd:V"
+echo "已装好 $(basename "$ZIP")。重启后生效。SPARROWPRC 默认运行手动关机服务，实测校准入口见 docs/40-power-loss.md。"

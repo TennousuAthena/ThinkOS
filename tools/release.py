@@ -21,6 +21,7 @@ from release_tools import (PRIVATE_PASSWORD_ENV, ROOT, create_directory, digest,
                            private_directory, private_file, read_password, regular, require_owner_host,
                            run, secret_environment, system_header, validate_keyring, version_code)
 
+DEVICE_TARGETS = ('starfire', 'sparrowprc')
 MODULE_BUILDERS = {
     'thinkos-updater': 'system/build-updater.sh', 'thinkos-cast': 'system/build.sh',
     'thinkos-immersive': 'system/build-immersive.sh', 'thinkos-shell': 'system/build-shell.sh',
@@ -524,10 +525,11 @@ def prepare(args):
     if not isinstance(notes, dict) or not notes or set(notes) - LANGUAGES or any(not isinstance(value, str) or len(value) > 2048 for value in notes.values()):
         raise ValueError('Release notes must use supported locales and stay within 2048 characters each')
     requests = module_requests(args.modules)
+    targets = list(dict.fromkeys(args.target_device or ['starfire']))
     output = create_directory(outside_repository(args.output))
     report = {'schema': 1, 'stage': 'preparing', 'source_commit': commit, 'version': version,
               'published': False, 'device_smoke': {'requested': bool(args.smoke_serial), 'complete': False},
-              'build': {'fairplay': bool(args.fairplay)},
+              'build': {'fairplay': bool(args.fairplay), 'target_devices': targets},
               'public_trust': {name: hashlib.sha256(raw).hexdigest() for name, raw in trust['files'].items()}}
     exclusive_write(output / 'preparation-started.json', json_bytes(report))
     # Every check is host-only; device control is a separate explicit option below.
@@ -571,7 +573,8 @@ def prepare(args):
         api = json.loads((ROOT / 'shared/schema/plugin/layouts.json').read_text())['x-thinkos-api']['current']
         catalog = validate_catalog({'schema': 1, 'channel': args.channel, 'seq': args.seq,
                     'published': published, 'expires': published + args.expires_days * 86400000,
-                    'release': {**apk, 'api': api, 'device': ['starfire'], 'urls': [base + '/' + artifact.name for base in bases],
+                    'release': {**apk, 'api': api, 'device': targets,
+                                'urls': [base + '/' + artifact.name for base in bases],
                                 'modules': modules, 'notes': notes, 'source': source},
                     **({'mirrors': mirrors} if mirrors else {})})
         catalog_path = output / (args.channel + '.json')
@@ -619,6 +622,8 @@ def parser():
     baseline.add_argument('--previous-catalog', type=Path, help='Previous authenticated same-channel document plus adjacent .sig')
     baseline.add_argument('--bootstrap-code', type=int, help='Owner-supplied previous versionCode for the first signed channel document')
     result.add_argument('--channel', choices=('beta', 'stable'), default='beta')
+    result.add_argument('--target-device', choices=DEVICE_TARGETS, action='append',
+                        help='Target verified for the APK and every selected module. Repeat for a shared release; default: starfire.')
     result.add_argument('--seq', type=int, required=True)
     result.add_argument('--slot', choices=('active', 'backup'), default='active')
     result.add_argument('--url-base', action='append', required=True)

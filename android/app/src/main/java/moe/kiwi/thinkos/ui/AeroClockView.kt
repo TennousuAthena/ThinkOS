@@ -29,6 +29,7 @@ internal class AeroClockView(context: Context) : ViewGroup(context), RenderCompo
         get() = this
 
     private var palette = Palette.DARK
+    private var colorsApplied = false
     private var active = false
     private var attention = Attention.AMBIENT
     private var lastSecond = -1L
@@ -49,17 +50,14 @@ internal class AeroClockView(context: Context) : ViewGroup(context), RenderCompo
                     p.alpha = 75
                     p.strokeWidth = resources.displayMetrics.density * 1.4f
                     c.drawCircle(cx, cy, r, p)
-                    repeat(60) { i ->
-                        val a = i * Math.PI / 30 - Math.PI / 2
-                        val length = if (i % 5 == 0) r * .11 else r * .04
+                    for (i in 0..59) {
+                        val length = if (i % 5 == 0) r * .11f else r * .04f
+                        val inner = r - length
+                        val outer = r * .96f
+                        val dx = DIAL_COS[i]
+                        val dy = DIAL_SIN[i]
                         p.alpha = if (i % 5 == 0) 200 else 75
-                        c.drawLine(
-                            (cx + cos(a) * (r - length)).toFloat(),
-                            (cy + sin(a) * (r - length)).toFloat(),
-                            (cx + cos(a) * r * .96).toFloat(),
-                            (cy + sin(a) * r * .96).toFloat(),
-                            p,
-                        )
+                        c.drawLine(cx + dx * inner, cy + dy * inner, cx + dx * outer, cy + dy * outer, p)
                     }
                     p.style = Paint.Style.FILL
                     p.alpha = 255
@@ -107,6 +105,8 @@ internal class AeroClockView(context: Context) : ViewGroup(context), RenderCompo
     override fun bind(snapshot: JSONObject, variant: String, strings: (String) -> String?) = Unit
 
     override fun colors(value: Palette) {
+        if (colorsApplied && palette == value) return
+        colorsApplied = true
         palette = value
         dial.invalidate()
         waiting.setTextColor(value.primary)
@@ -170,7 +170,7 @@ internal class AeroClockView(context: Context) : ViewGroup(context), RenderCompo
         val speed = listOf(1f / 120, .1f, 6f)
         val moving =
             active &&
-                attention in setOf(Attention.AWAKE, Attention.ENGAGED) &&
+                (attention == Attention.AWAKE || attention == Attention.ENGAGED) &&
                 ValueAnimator.areAnimatorsEnabled()
         hands.forEachIndexed { i, v ->
             v.animate().cancel()
@@ -186,13 +186,21 @@ internal class AeroClockView(context: Context) : ViewGroup(context), RenderCompo
                     .withEndAction(null)
                     .start()
         }
-        contentDescription = ZoneFormat.format("@timeSeconds", wall, zone)
+        if (active || contentDescription.isNullOrEmpty()) {
+            contentDescription = ZoneFormat.format("@timeSeconds", wall, zone)
+        }
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        lastSecond = -1
-        ClockTicker.add(this)
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible) {
+            if (active) lastSecond = -1
+            update(WallClock.now())
+            ClockTicker.add(this)
+        } else {
+            ClockTicker.remove(this)
+            stop()
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -235,5 +243,10 @@ internal class AeroClockView(context: Context) : ViewGroup(context), RenderCompo
             hand.pivotX = sw / 2f
             hand.pivotY = sh - sw / 2f
         }
+    }
+
+    companion object {
+        internal val DIAL_COS = FloatArray(60) { cos(it * Math.PI / 30 - Math.PI / 2).toFloat() }
+        internal val DIAL_SIN = FloatArray(60) { sin(it * Math.PI / 30 - Math.PI / 2).toFloat() }
     }
 }

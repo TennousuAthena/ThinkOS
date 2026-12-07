@@ -180,7 +180,7 @@ class UpdateInstrumentation : Instrumentation() {
     }
 
     private suspend fun packages(result: JSONObject) {
-        val fixture = UpdateFixture()
+        val fixture = UpdateFixture(requireNotNull(UpdateDevice.catalogName))
         val folder = File(directory, "packages")
         val manifest = JSONObject(folder.resolve("fixtures.json").readText())
         @Suppress("DEPRECATION")
@@ -256,7 +256,7 @@ class UpdateInstrumentation : Instrumentation() {
                     val client = UpdateCatalogClient(fetcher, fixture.keys(), UpdateSequenceStore(directory.resolve("package-ledger")))
                     val checkedCatalog = client.check(listOf(origin.url("/stable.json")), "stable")
                     @Suppress("DEPRECATION")
-                    val device = UpdateCatalog.Device(Build.DEVICE, Build.VERSION.SDK_INT, installed.versionCode, signer)
+                    val device = UpdateDevice.installed(targetContext)
                     val checked = client.downloadVerifiedApk(checkedCatalog, device, directory.resolve("package-download"), verifier)
                     check(checked.sha256 == doc.document.release.sha256 && checked.versionCode == code)
                 }
@@ -280,7 +280,7 @@ class UpdateInstrumentation : Instrumentation() {
             check(!moe.kiwi.thinkos.plugin.PluginUpdatePolicy.fresh(now - 5001, now, 5000))
             check(!moe.kiwi.thinkos.plugin.PluginUpdatePolicy.fresh(now + 1, now, 5000))
         }
-        val fixture = UpdateFixture()
+        val fixture = UpdateFixture(requireNotNull(UpdateDevice.catalogName))
         val timeouts = UpdateHttpClient.Timeouts(3000, 3000)
         test("API27 parses and verifies all 117 system-module PEM-only roots") {
             val files = context.assets.list("cacerts")!!.sorted()
@@ -363,7 +363,7 @@ class UpdateInstrumentation : Instrumentation() {
                 val store = UpdateSequenceStore(directory.resolve("http-ledger"))
                 val client = UpdateCatalogClient(fetcher, fixture.keys(), store)
                 val catalog = client.check(listOf(origin.url("/stable.json")), "stable")
-                val observed = UpdateCatalog.Device(Build.DEVICE, Build.VERSION.SDK_INT, packageInfo.versionCode, signer)
+                val observed = UpdateDevice.installed(targetContext)
                 val file = client.downloadApk(catalog, observed, directory.resolve("http-download"))
                 check(file.readBytes().contentEquals(fixture.payload) && store.snapshot().stable!!.seq == 17L)
                 check(origin.hits.all { it.headers["user-agent"] == listOf("ThinkOS/${BuildConfig.VERSION_NAME}") && "cookie" !in it.headers && "accept-language" !in it.headers })

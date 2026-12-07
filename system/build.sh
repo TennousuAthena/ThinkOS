@@ -12,7 +12,7 @@ OUT=build
 mkdir -p "$OUT"
 
 if [ "${1:-}" = "--host" ]; then
-  ${CC:-clang} -Wall -Wextra -Werror -O1 -o "$OUT/wfdd-host" "$MODULE/src/wfdd.c"
+  ${CC:-clang} -Wall -Wextra -Werror -O1 -o "$OUT/wfdd-host" "$MODULE/src/wfdd.c" "$MODULE/src/shared_wfd.c"
   echo "$OUT/wfdd-host"
   exit 0
 fi
@@ -25,10 +25,11 @@ BIN=$(echo "$SDK/ndk/$NDK_VERSION"/toolchains/llvm/prebuilt/*/bin)
 
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/thinkos-cast.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
+cp module-target.sh "$STAGE/"
 cp -R "$MODULE/META-INF" "$MODULE/module.prop" "$MODULE/customize.sh" "$MODULE/service.sh" "$MODULE/sepolicy.rule" "$STAGE/"
 mkdir "$STAGE/bin"
 "$BIN/armv7a-linux-androideabi27-clang" -Wall -Wextra -Werror -Os -fPIE -pie -Wl,--gc-sections -Wl,-z,relro,-z,now \
-  -o "$STAGE/bin/wfdd" "$MODULE/src/wfdd.c" -llog
+  -o "$STAGE/bin/wfdd" "$MODULE/src/wfdd.c" "$MODULE/src/shared_wfd.c" -llog
 "$BIN/llvm-strip" "$STAGE/bin/wfdd"
 chmod 755 "$STAGE/bin/wfdd" "$STAGE/service.sh" "$STAGE/customize.sh" "$STAGE/META-INF/com/google/android/update-binary"
 VERSION=$(sed -n 's/^version=//p' "$MODULE/module.prop")

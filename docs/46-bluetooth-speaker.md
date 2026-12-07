@@ -14,6 +14,8 @@
 
 ## 1. 设备事实（2026-11-04，只读）
 
+下表记录 starfire 的 Lineage 系统。2026-11-23 另行检查了原厂 Sparrow（目标 `sparrowprc`，固件 `SPARROWPRC_USRD_S00147`）。它的两个默认布尔资源已经开启，蓝牙服务正在运行 `A2dpSinkService`。该机跳过 `thinkos-btsink`，手机配对与扬声器出声仍待验证。APK 摘要、签名和按机型复查的命令见[模块说明](../system/thinkos-btsink/README.md)。
+
 | 项 | 内容 |
 |---|---|
 | 芯片与栈 | 蓝牙芯片 `qcom.bluetooth.soc=naples_uart`（QCA9379 的 UART 接口）；栈 `/system/lib/hw/bluetooth.default.so`（1.9 MB）；厂商库 `/vendor/lib/libbt-vendor.so`；应用 `/system/app/Bluetooth/Bluetooth.apk`；`/system/etc/bluetooth/bt_stack.conf` 里只有日志等级 |

@@ -16,6 +16,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -205,11 +206,15 @@ int main(int argc,char **argv) {
                 print('FIXTURE', name, self.id(), report.read_text(), file=sys.stderr)
         self.temp.cleanup()
 
-    def start(self, binary=None, override=True, sdk='27', boot=None, now=None, peer='10074', environment=None):
+    def start(self, binary=None, override=True, sdk='27', boot=None, now=None, peer='10074', environment=None, setup_only=False, sparrow=False):
         args = [binary or self.binary, '--root', self.root, '--listen', self.address,
                 '--packages-list', self.packages, '--modules', self.modules,
                 '--modules-update', self.updates, '--vector-db', self.vector,
                 '--test-exec', self.executor, '--test-sdk', sdk, '--test-tzdata', self.tzdata]
+        if setup_only:
+            args += ['--setup-only']
+        if sparrow:
+            args += ['--sparrow']
         if override:
             args += ['--test-peer-uid', peer]
         if boot is not None:
@@ -251,6 +256,104 @@ int main(int argc,char **argv) {
         return subprocess.run([str(self.executor), action, program, *words],
                               env=fixed if environment is None else environment,
                               capture_output=True, timeout=5)
+
+    def test_setup_only_never_arms_a_transaction_even_with_owner_keys(self):
+        self.stop()
+        self.start(setup_only=True)
+        power = self.modules / 'thinkos-power'
+        power.mkdir()
+        (power / 'module.prop').write_text('id=thinkos-power\nversionCode=8\n')
+        status = json.loads(self.request('STATUS')[3:])
+        self.assertEqual(status['keys'], 0)
+        component = next(m for m in status['modules'] if m['id'] == 'thinkos-power')
+        self.assertEqual(component['code'], 8)
+        self.assertFalse(component['active'])
+        self.assertTrue(status['setup']['language'])
+        self.assertEqual(self.request('GRANT_LANGUAGE'), 'OK')
+        self.assertEqual(self.request('SET_TIMEZONE Asia/Hong_Kong'), 'OK')
+        self.assertEqual(self.request('GUARD_ROLLBACK ' + 'a' * 32), 'ERR denied')
+        for request in ('BEGIN', 'REBOOT', 'ROLLBACK', 'HEALTHY'):
+            self.assertEqual(self.request(request), 'ERR unavailable')
+        self.assertEqual(self.request('INSTALL_APK', [self.packages]), 'ERR unavailable')
+        self.assertEqual(self.request('STAGE', [self.packages] * 3), 'ERR unavailable')
+        self.assertFalse((self.root / 'transaction').exists())
+
+    def test_sparrow_power_inventory_requires_a_live_power_service(self):
+        self.stop()
+        self.start(sparrow=True)
+        power = self.modules / 'thinkos-power'
+        power.mkdir()
+        (power / 'module.prop').write_text('id=thinkos-power\nversionCode=8\n')
+        self.assertFalse(self.module_status('thinkos-power')['active'])
+        path = self.root / 'test-power.sock'
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as mock_power:
+            mock_power.bind(str(path))
+            mock_power.listen(1)
+            mock_power.settimeout(5)
+            commands = []
+            def respond(reply):
+                client, _ = mock_power.accept()
+                with client:
+                    commands.append(client.recv(64))
+                    client.sendall(reply)
+            for reply, active in [(b'OK lookalike\n', False), (b'OK thinkos-power 3\n', True)]:
+                responder = threading.Thread(target=respond, args=(reply,))
+                responder.start()
+                try:
+                    self.assertEqual(self.module_status('thinkos-power')['active'], active)
+                finally:
+                    responder.join(6)
+                self.assertFalse(responder.is_alive())
+            self.assertEqual(commands, [b'HELLO\n', b'HELLO\n'])
+
+    def test_sparrow_new_transactions_require_enrollment_and_current_live_guard(self):
+        self.stop()
+        self.start(boot='new-boot', sparrow=True)
+        self.guard_policy()
+        boot_completed = self.root / 'host-boot-completed'
+        boot_completed.write_text('0')
+        marker = self.root / 'sparrow-spare'
+        for serial, mode in [('different-spare', 0o600), ('test-spare', 0o644)]:
+            marker.write_text(serial)
+            marker.chmod(mode)
+            self.guard('early', 'new-boot', 1000, success=False, sparrow=True)
+            self.assertEqual(self.status()['keys'], 0)
+            self.assertEqual(self.request('BEGIN'), 'ERR unavailable')
+        marker.chmod(0o600)
+        self.guard('early', 'old-boot', 1000, sparrow=True)
+        self.assertEqual(self.status()['keys'], 0)
+        boot_completed.write_text('1')
+        watcher = self.guard('watch', 'new-boot', 2000, sparrow=True, live=True)
+        try:
+            # A watcher cannot fabricate this boot's pre-mount observation.
+            until = time.monotonic() + 3
+            while not (self.root / 'sparrow-watcher.lock').exists() and time.monotonic() < until:
+                time.sleep(.02)
+            self.assertTrue((self.root / 'sparrow-watcher.lock').exists())
+            self.assertEqual(self.request('BEGIN'), 'ERR unavailable')
+        finally:
+            watcher.terminate()
+            watcher.wait(6)
+        boot_completed.write_text('0')
+        self.guard('early', 'new-boot', 2000, sparrow=True)
+        boot_completed.write_text('1')
+        watcher = self.guard('watch', 'new-boot', 3000, sparrow=True, live=True)
+        try:
+            until = time.monotonic() + 3
+            while self.status()['keys'] != 2 and time.monotonic() < until:
+                time.sleep(.02)
+            self.assertEqual(self.status()['keys'], 2)
+            self.assertEqual(self.request('BEGIN'), 'OK')
+            self.assertEqual(self.request('STAGE', self.signed()), 'OK')
+        finally:
+            watcher.terminate()
+            watcher.wait(6)
+        # Preserve recovery of an in-flight transaction, but no new mutation
+        # may be initiated after losing the actual watcher.
+        self.assertEqual(self.request('REBOOT'), 'ERR unavailable')
+        self.assertEqual(self.request('ROLLBACK'), 'OK')
+        self.assertEqual(self.status()['keys'], 0)
+        self.assertEqual(self.request('BEGIN'), 'ERR unavailable')
 
     def test_native_fixture_rejects_changed_program_argv0_and_java_prefix(self):
         for action, program, words in (
@@ -384,13 +487,17 @@ int main(int argc,char **argv) {
         policy.chmod(0o600)
         return policy
 
-    def guard(self, mode, boot, now, success=True, binary=None):
+    def guard(self, mode, boot, now, success=True, binary=None, sparrow=False, live=False):
         args = [binary or self.binary, '--root', self.root, '--listen', self.address,
                 '--packages-list', self.packages, '--modules', self.modules,
                 '--modules-update', self.updates, '--vector-db', self.vector,
                 '--test-exec', self.executor, '--test-peer-uid', '0', '--test-sdk', '27',
                 '--test-tzdata', self.tzdata, '--test-boot-id', boot,
                 '--test-now-ms', str(now), '--guard-mode', mode]
+        if sparrow:
+            args += ['--sparrow']
+        if live:
+            return subprocess.Popen(list(map(str, args)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         result = subprocess.run(list(map(str, args)), capture_output=True, timeout=10)
         self.assertEqual(result.returncode == 0, success, result.stderr.decode())
         return result

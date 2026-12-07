@@ -13,6 +13,17 @@ import android.widget.TextView
  */
 internal class TileTextView(context: Context) : TextView(context) {
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var lastLocale: java.util.Locale? = null
+    private var localeTag = ""
+
+    private fun currentLocaleTag(): String {
+        val current = java.util.Locale.getDefault()
+        if (current !== lastLocale) {
+            lastLocale = current
+            localeTag = current.toLanguageTag()
+        }
+        return localeTag
+    }
 
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0 || text.isEmpty()) return
@@ -26,7 +37,7 @@ internal class TileTextView(context: Context) : TextView(context) {
                 typeface,
                 gravity,
                 layoutDirection,
-                resources.configuration.locales.toLanguageTags(),
+                currentLocaleTag(),
                 includeFontPadding,
                 maxLines,
                 paddingLeft,

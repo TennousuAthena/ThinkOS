@@ -9,12 +9,21 @@ import moe.kiwi.thinkos.tz.Zones
 import moe.kiwi.thinkos.update.UpdateGuard
 
 class ThinkApplication : Application() {
+    @Volatile private var runtimeCreated = false
     val runtime: RuntimeHost by lazy {
         check(updateGuard.allowsRuntime) { "Update recovery holds the runtime" }
+        runtimeCreated = true
         RuntimeHost(this)
     }
     internal lateinit var updateGuard: UpdateGuard
         private set
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (runtimeCreated && level >= TRIM_MEMORY_RUNNING_MODERATE) {
+            runtime.trimMemory(aggressive = level >= TRIM_MEMORY_RUNNING_LOW)
+        }
+    }
     override fun onCreate() {
         updateGuard = UpdateGuard.beforeApplication(this)
         super.onCreate()

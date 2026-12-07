@@ -24,8 +24,10 @@ from release_tools import (digest, exclusive_write, no_symlink_path,
                            outside_repository, regular, validate_keyring)
 
 EXPECTED_LINEAGE = '15.1-20240531-UNOFFICIAL-starfire'
+SPARROW_BUILD = 'SPARROWPRC_USRD_S00147_1809060125_Q_'
 PROPERTIES = ('ro.lineage.version', 'ro.build.display.id', 'ro.build.fingerprint',
-              'ro.product.cpu.abilist', 'ro.build.version.sdk', 'ro.build.version.release')
+              'ro.product.cpu.abilist', 'ro.build.version.sdk', 'ro.build.version.release',
+              'ro.product.device', 'ro.product.board', 'ro.build.version.incremental')
 PACKAGE = 'moe.kiwi.thinkos'
 ADMIN = PACKAGE + '/.admin.ThinkOSAdminReceiver'
 # Sources and full digests were recorded locally in docs/19 §1. This tool does
@@ -106,6 +108,21 @@ def release_inputs(args, verify_signature=False):
             raise ValueError('APK native libraries must be armv7 only')
         if 'assets/update/debug-keys.json' in archive.namelist():
             raise ValueError('Debug trust roots are forbidden in a release APK')
+    info = {'apk': {'path': str(apk), 'sha256': args.apk_sha256, 'signer': args.signer_sha256,
+                    'metadata': 'pending aapt/apksigner verification; no version is assumed'}}
+    updater_fields = (args.updater, args.updater_sha256, args.updater_manifest,
+                      args.updater_signature, args.system_keyring)
+    if all(updater_fields):
+        info['updater'] = updater_input(args, verify_signature)
+    elif args.target == 'starfire' or any(updater_fields):
+        raise ValueError('Supply the complete updater package, digest, manifest, signature and public system keyring')
+    if verify_signature:
+        info['apk'].update(release_tool.inspect_apk(apk, args.signer_sha256))
+        info['apk']['metadata'] = 'verified from the actual signed APK'
+    return info
+
+
+def updater_input(args, verify_signature):
     updater = checked_file(args.updater, args.updater_sha256, 64 * 1024 * 1024)
     with safe_zip(updater) as archive:
         if 'module.prop' not in archive.namelist() or archive.getinfo('module.prop').file_size > 4096:
@@ -135,15 +152,9 @@ def release_inputs(args, verify_signature=False):
     keys = validate_keyring({'schema': 1, 'system': {slot: system[slot] for slot in ('active', 'backup')}}, ('system',))
     if verify_signature:
         release_tool.verify(manifest, signature, list(keys['system'].values()))
-    info = {'apk': {'path': str(apk), 'sha256': args.apk_sha256, 'signer': args.signer_sha256,
-                    'metadata': 'pending aapt/apksigner verification; no version is assumed'},
-            'updater': {'path': str(updater), 'sha256': args.updater_sha256,
-                        'version': properties['version'], 'code': int(properties['versionCode']),
-                        'signature': 'verified' if verify_signature else 'pending host OpenSSL verification'}}
-    if verify_signature:
-        info['apk'].update(release_tool.inspect_apk(apk, args.signer_sha256))
-        info['apk']['metadata'] = 'verified from the actual signed APK'
-    return info
+    return {'path': str(updater), 'sha256': args.updater_sha256,
+            'version': properties['version'], 'code': int(properties['versionCode']),
+            'signature': 'verified' if verify_signature else 'pending host OpenSSL verification'}
 
 
 def step(name, command=None, *, manual=False, note=None):
@@ -172,8 +183,15 @@ def app_steps(serial, args):
 def installation_plan(args, serials):
     inputs = release_inputs(args)
     stages = [step('host-release-preflight', manual=False,
-                   note='Before any write: aapt/apksigner check actual version, package, API27, non-debuggable owner signer; OpenSSL verifies the raw updater manifest.')]
-    if args.operation == 'install':
+                   note='Verify the release APK identity, signer and API27 compatibility; verify the signed updater manifest if supplied.')]
+    if args.target == 'sparrowprc':
+        if getattr(args, 'resources', None) is not None:
+            raise ValueError('The starfire firmware resources cannot be used for sparrowprc')
+        stages.append(step('inspect-sparrowprc-stock-baseline', manual=True,
+                           note='Keep the verified stock build and its own partition backup. See docs/sparrowprc.md for module qualification.'))
+    elif args.operation == 'install':
+        if args.resources is None:
+            raise ValueError('--resources is required for a starfire install')
         pins = resources(args.resources)
         material = args.resources
         stages += [step('verify-external-resources', note=json.dumps(pins)),
@@ -197,9 +215,19 @@ def installation_plan(args, serials):
     for serial in serials:
         stages.extend(app_steps(serial, args))
         adb = ['adb', '-s', serial]
-        stages += [step('updater-copy-for-owner', adb + ['push', str(args.updater), '/sdcard/Download/thinkos-updater-owner.zip'], manual=True),
-                   step('updater-owner-install', adb + ['shell', 'su', '-c', 'magisk --install-module /sdcard/Download/thinkos-updater-owner.zip'], manual=True),
-                   step('updater-owner-reboot', manual=True, note='Owner reboots, waits for adb, checks updater STATUS/version/compiled public roots; no reboot is executed here.')]
+        if args.target == 'starfire':
+            stages += [step('updater-copy-for-owner', adb + ['push', str(args.updater), '/sdcard/Download/thinkos-updater-owner.zip'], manual=True),
+                       step('updater-owner-install', adb + ['shell', 'su', '-c', 'magisk --install-module /sdcard/Download/thinkos-updater-owner.zip'], manual=True),
+                       step('updater-owner-reboot', manual=True, note='Owner reboots, waits for adb, checks updater STATUS/version/compiled public roots; no reboot is executed here.')]
+        else:
+            stages += [step('verify-native-bluetooth', manual=True,
+                            note='Check the stock Bluetooth package with build-btsink.sh --check-only; native sink requires no overlay. Pair and play audio for acceptance.'),
+                       step('qualify-sparrow-boot-and-framework', manual=True,
+                            note='Verify this unit’s own boot backup, Magisk boot and Vector registration using docs/sparrowprc.md.'),
+                       step('qualify-sparrow-modules', manual=True,
+                            note='Verify cast, immersive gestures, shell rollback, system CA roots and boot time sync on this unit. Test manual power separately from calibrated unplug protection.'),
+                       step('qualify-sparrow-updater', manual=True,
+                            note='Verify local setup first. Full signed transactions require the owner spare workflow and a live boot guard; see system/thinkos-updater/guard/README.md.')]
         if args.device_owner == 'enable':
             stages.append(step('enable-device-owner', adb + ['shell', 'dpm', 'set-device-owner', ADMIN], manual=True,
                                note='Explicit owner choice. Confirm no previous owner/accounts, data implications and tested release surrender path before running.'))
@@ -210,14 +238,24 @@ def installation_plan(args, serials):
                         note='Disconnect Server/network, verify first-run onboarding, global Back/Home/panel, volume 0, installed module health and recovery/uninstall route; record evidence, do not set onboarding.done.'),
                    step('gpl-installation-information', manual=True,
                         note='Deliver GPLv3/FFmpeg notices + exact corresponding source/build instructions and docs/installation-guide.md; owner verifies release uninstall and self-built install.')]
-    return {'schema': 1, 'dry_run': not args.apply_app, 'operation': args.operation, 'inputs': inputs,
+    return {'schema': 1, 'dry_run': not args.apply_app, 'operation': args.operation, 'target': args.target, 'inputs': inputs,
             'language_permission': args.language_permission, 'device_owner': args.device_owner,
             'serials': serials, 'steps': stages, 'complete': False,
             'qualification': 'Plan only; firmware, management, modules, reboot and physical acceptance remain manual.'}
 
 
-def checks(properties):
+def checks(properties, target='starfire'):
     abis = properties.get('ro.product.cpu.abilist', '').split(',')
+    if target == 'sparrowprc':
+        return {
+            'stock_build': properties.get('ro.build.version.incremental') == SPARROW_BUILD,
+            'device_board': (properties.get('ro.product.device') == 'msm8953_64'
+                             and properties.get('ro.product.board') == 'msm8953'),
+            'api_27': properties.get('ro.build.version.sdk') == '27',
+            'arm64_with_armv7': abis[0] == 'arm64-v8a' and 'armeabi-v7a' in abis,
+        }
+    if target != 'starfire':
+        raise ValueError('Unknown device target: ' + target)
     return {
         'lineage_version': properties.get('ro.lineage.version') == EXPECTED_LINEAGE,
         'api_27': properties.get('ro.build.version.sdk') == '27',
@@ -229,7 +267,7 @@ def commands(serial):
     return [['adb', '-s', serial, 'shell', 'getprop', key] for key in PROPERTIES]
 
 
-def verify(serial):
+def verify(serial, target='starfire'):
     properties = {}
     try:
         for key, command in zip(PROPERTIES, commands(serial)):
@@ -238,8 +276,8 @@ def verify(serial):
             if len(reply.stdout) > 4096:
                 raise ValueError('Oversized property: ' + key)
             properties[key] = reply.stdout.strip()
-        result = checks(properties)
-        return {'serial': serial, 'ok': all(result.values()), 'checks': result, 'properties': properties}
+        result = checks(properties, target)
+        return {'serial': serial, 'target': target, 'ok': all(result.values()), 'checks': result, 'properties': properties}
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         return {'serial': serial, 'ok': False, 'properties': properties,
                 'error': str(error)[:1600]}
@@ -250,7 +288,7 @@ def apply_apps(args, serials):
     # uninstall on signature mismatch or silently downgrade/reset user data.
     inputs = release_inputs(args, verify_signature=True)
     def install(serial):
-        report = verify(serial)
+        report = verify(serial, args.target)
         report['applied'] = []
         if not report['ok']:
             return report
@@ -423,6 +461,8 @@ def capture_plan(args):
 
 
 def add_serials(parser, required=False):
+    parser.add_argument('--target', choices=release_tool.DEVICE_TARGETS, default='starfire',
+                        help='Expected firmware/application target; defaults to starfire for existing deployments')
     parser.add_argument('--serial', action='append', required=required,
                         help='ADB serial; repeat for a batch (verify defaults to ANDROID_SERIAL or HUA0BWUT)')
 
@@ -430,9 +470,9 @@ def add_serials(parser, required=False):
 def add_release(parser):
     add_serials(parser, required=True)
     for name in ('apk', 'updater', 'updater-manifest', 'updater-signature', 'system-keyring'):
-        parser.add_argument('--' + name, type=Path, required=True)
+        parser.add_argument('--' + name, type=Path, required=name == 'apk')
     for name in ('apk-sha256', 'signer-sha256', 'updater-sha256'):
-        parser.add_argument('--' + name, required=True)
+        parser.add_argument('--' + name, required=name != 'updater-sha256')
     parser.add_argument('--language-permission', choices=('grant', 'skip'), required=True)
     parser.add_argument('--device-owner', choices=('enable', 'skip', 'preserve'), required=True)
     actions = parser.add_mutually_exclusive_group()
@@ -454,7 +494,7 @@ def main(argv=None):
     source.add_argument('--dry-run', action='store_true', help='Local read/hash only, as in normal resources mode')
     fresh = subparsers.add_parser('install', help='Full manual-baseline/release installation plan; default dry-run')
     add_release(fresh)
-    fresh.add_argument('--resources', required=True, type=Path)
+    fresh.add_argument('--resources', type=Path, help='Pinned firmware directory for starfire only')
     batch = subparsers.add_parser('batch', help='After manual ROM/image setup, plan or explicitly apply one release to several serials')
     add_release(batch)
     capture = subparsers.add_parser('capture-plan', help='Print manual cleanup/capture steps; no device execution is supported')
@@ -518,9 +558,11 @@ def main(argv=None):
         print(json.dumps({'dry_run': True, 'commands': [command for serial in serials for command in commands(serial)]}, indent=2))
         return 0
     with ThreadPoolExecutor(max_workers=min(4, len(serials))) as pool:
-        devices = list(pool.map(verify, serials))
+        devices = list(pool.map(lambda serial: verify(serial, args.target), serials))
     report = {'read_only': True, 'checked_at': datetime.now(ZoneInfo('Asia/Hong_Kong')).isoformat(),
-              'expected_lineage': EXPECTED_LINEAGE, 'devices': devices, 'ok': all(item['ok'] for item in devices)}
+              'target': args.target, 'devices': devices, 'ok': all(item['ok'] for item in devices)}
+    if args.target == 'starfire':
+        report['expected_lineage'] = EXPECTED_LINEAGE
     text = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

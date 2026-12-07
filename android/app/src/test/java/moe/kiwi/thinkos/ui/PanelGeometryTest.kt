@@ -117,12 +117,51 @@ class PanelGeometryTest {
         for ((w, h) in listOf(800 to 1280, 1280 to 800)) {
             val plan = PanelGeometry.plan(w, h, density, true, true, 2, true, true, 130, true, quickCount = 6)
             val quick = plan.quick!!
-            assertEquals((88 * density).toInt() * 2, quick.height)
+            assertTrue("two rows keep comfortable touch height", quick.height >= (60 * density).toInt() * 2)
             assertTrue("Chinese labels and touch cells keep at least 88dp", quick.width / 3 >= (88 * density).toInt())
             assertTrue("whole sheet fits $w x $h", plan.height <= h)
             val boxes = listOfNotNull(plan.header, quick, plan.levels, plan.media, plan.footer, plan.update)
             for ((i, a) in boxes.withIndex()) for (b in boxes.drop(i + 1))
                 assertTrue("$a must not overlap $b", a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)
         }
+    }
+
+    @Test fun landscapeSixQuickWithoutMediaAlignsSlidersBesideTogglesAndStaysCompact() {
+        val plan = PanelGeometry.plan(1280, 800, density, true, true, 2, false, true, footerTextWidth = 140, update = false, quickCount = 6)
+        val quick = plan.quick!!
+        val levels = plan.levels!!
+        assertNull(plan.media)
+        assertEquals("toggles and sliders share the same top", quick.top, levels.top)
+        assertEquals("two toggle rows align with two sliders", quick.bottom, levels.bottom)
+        assertTrue("sliders sit to the right of toggles", levels.left > quick.right)
+        assertTrue("toggles keep generous width per column", quick.width / 3 >= (110 * density).toInt())
+        assertTrue("sliders keep comfortable drag track", levels.width >= (220 * density).toInt())
+        assertTrue("compact sheet leaves nearly half of landscape visible (${plan.height})", plan.height < (800 * 0.55f).toInt())
+    }
+
+    @Test fun landscapeSixQuickWithUpdateOnlyStaysUnderTwoThirdsHeight() {
+        val plan = PanelGeometry.plan(1280, 800, density, true, true, 2, false, true, footerTextWidth = 140, update = true, quickCount = 6)
+        val quick = plan.quick!!
+        val levels = plan.levels!!
+        val update = plan.update!!
+        assertEquals(quick.top, levels.top)
+        assertTrue(update.top > quick.bottom)
+        assertEquals(quick.left, update.left)
+        assertEquals(levels.right, update.right)
+        assertTrue("height ${plan.height} stays under two thirds", plan.height < 800 * 2 / 3)
+    }
+
+    @Test fun portraitSixQuickWithoutMediaFillsWidthAndLeavesAlmostHalfVisible() {
+        val plan = PanelGeometry.plan(800, 1280, density, true, true, 2, false, true, footerTextWidth = 140, update = false, quickCount = 6)
+        val quick = plan.quick!!
+        val levels = plan.levels!!
+        val header = plan.header!!
+        val footer = plan.footer!!
+        assertEquals(header.left, quick.left)
+        assertEquals(header.right, quick.right)
+        assertEquals(quick.left, levels.left)
+        assertEquals(quick.right, levels.right)
+        assertTrue(footer.top > levels.bottom)
+        assertTrue("portrait height ${plan.height} stays compact", plan.height < (1280 * 0.56f).toInt())
     }
 }

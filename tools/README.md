@@ -1,6 +1,8 @@
 # tools/
 
-开发与运维脚本（bash）。所有脚本都应能在 Mac 上直接跑。
+开发、验收与发布脚本（bash 与 Python）。所有脚本都应能在 Mac 上直接跑。
+
+主机测试可用 `python3 -I tools/run_fast_tests.py` 并行跑 `tools/tests`（低优先级常驻进程，语义与 `unittest discover` 相同；`-p` 选文件，`-j` 限并发）。
 
 | 脚本 | 作用 |
 |---|---|
@@ -68,6 +70,16 @@ adb shell am broadcast -n moe.kiwi.thinkos/.DebugReceiver --es command hold_atte
 | `tests/self_update_device.py --baseline-apk <正常包> --candidate-apk <新包> --test-apk <测试包> --output <目录>` | **有意安装候选包**：既有Device Owner的应用UID提交会话，实际验证自动拉起、UID/HOME/Lock Task及升级前数据。两包必须是当前工作树的新构建、同一签名、相邻版本，不能用上面的验证夹具。无回调时结合原平台会话终态和实际APK核对，不伪造回调、不重复提交；事务不明则保留恢复日志和暂存。成功升级后采用新正常版本，不降级还原 |
 | `tests/downgrade_device.py --baseline-apk <正常包> --lower-apk <低一修订包> --test-apk <测试包> --output <目录>` | 显式OTA-0原型，分别验证应用UID隐藏标志和shell `pm -r -d`，结束覆盖回正常包及原文件，源版本不降低。`--shell-only`只重测命令行观察器。shell会话的估计大小和空包名不是APK身份，身份以实际包版本/摘要为准 |
 | `tests/release_smoke.py --apk <release包> --restore-debug-apk <同版debug包> --output <目录>` | 非debuggable构建的独立冒烟，本身不用应用私有文件、调试接收器或root；用普通ADB观察自动启动、原生Runtime/Lua、HOME、Lock Task及冷启动功能。结束覆盖回给定同版debug包，不卸载、不清数据 |
+
+发布与 OTA 演练材料的说明：
+
+| 文档 | 内容 |
+|---|---|
+| [OWNER-RELEASE.md](OWNER-RELEASE.md) | 所有者钥匙、`release.sh prepare` 本地准备、`publish.py` 对外发布 |
+| [OTA-NEGATIVE.md](OTA-NEGATIVE.md) | `ota_negative.py`：通道不符、APK 摘要不符两种签名负例材料 |
+| [OTA-LAN.md](OTA-LAN.md) | `ota_lan.py`：把已准备的正式材料重签到私网 HTTP 根 |
+| [OTA-DEBUG-CRASH.md](OTA-DEBUG-CRASH.md) | `ota_debug_crash.py`：owner-debug 崩溃演练材料 |
+| [REGISTRY-FIXTURE.md](REGISTRY-FIXTURE.md)、[REGISTRY-FIXTURE-DEVICE.md](REGISTRY-FIXTURE-DEVICE.md) | REG-2b 独立夹具应用的构建与真机生命周期验收 |
 
 上述原型不等于生产安装器或回滚引擎完成；正式签名迁移仍由所有者完成。`test_self_update_observer.py`包含对错误会话、空包名/估计大小和丢失收藏的负例。2026-11-04的证据与未验项见`artifacts/update/OTA-0/`。
 

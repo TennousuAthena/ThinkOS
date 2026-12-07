@@ -36,7 +36,7 @@ internal object AutomaticUpdateProbe {
         check(UpdateInstallContext.running(context).code == builds.getJSONObject("from").getInt("code"))
         check(candidate.length() == expected.getLong("size") && UpdateCatalog.sha256(candidate.readBytes()) == expected.getString("sha256"))
         check(!UpdateInstallContext.directory(context).exists())
-        val fixture = UpdateFixture()
+        val fixture = UpdateFixture(requireNotNull(UpdateDevice.catalogName))
         val keys = UpdateKeys.parse(UpdateFixture.bytes(fixture.production()))
         val payload = candidate.readBytes()
         val silent = runner.context.assets.open("runtime-video.mp4").use { it.readBytes() }
@@ -73,11 +73,10 @@ internal object AutomaticUpdateProbe {
                     workOverride = { config, owner -> UpdateIo.run {
                         val ledger = UpdateSequenceStore(File(root, "ledger"))
                         val fetcher = Fetcher(BuildConfig.VERSION_NAME, UpdateHttpClient.Timeouts(config.connectMillis, config.readMillis))
-                        val info = UpdateInstallContext.running(context)
                         val session = UpdateSession(config.channel,
                             UpdateCatalogClient(fetcher, keys, ledger, UpdateCatalogCache(File(root, "metadata"), keys)),
                             UpdateState(File(root, "state"), ledger), File(root, "downloads"), UpdatePackageVerifier.forContext(context),
-                            { UpdateCatalog.Device(android.os.Build.DEVICE, 27, info.code, info.signer) },
+                            { UpdateDevice.installed(context) },
                             { val now = UpdateInstallContext.now(context); UpdateState.Time(now.boot, now.elapsed, moe.kiwi.thinkos.core.WallClock.now()) },
                             UpdateInstallContext.store(context))
                         val real = owner.sessionWork(session, fetcher)

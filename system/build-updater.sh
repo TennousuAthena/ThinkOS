@@ -7,18 +7,38 @@ OUT=build
 HOST=false
 DEVICE_TEST=false
 KEYS_HEADER=
+QUALIFY_SERIAL=
 POLICY_ARGS=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --host) HOST=true ;;
     --device-test) DEVICE_TEST=true ;;
+    --qualify-sparrow) shift; QUALIFY_SERIAL=${1:?Missing spare physical serial} ;;
     --keys-header) shift; KEYS_HEADER=${1:?Missing public keys header} ;;
     --guard-health-s) shift; POLICY_ARGS+=(--health-s "${1:?Missing seconds}") ;;
     --guard-poll-s) shift; POLICY_ARGS+=(--poll-s "${1:?Missing seconds}") ;;
-    *) echo "usage: $0 [--host|--device-test] [--keys-header /owner/public/updater_keys.h] [--guard-health-s N] [--guard-poll-s N]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--host|--device-test] [--keys-header /owner/public/updater_keys.h] [--guard-health-s N] [--guard-poll-s N] [--qualify-sparrow PHYSICAL_SERIAL]" >&2; exit 2 ;;
   esac
   shift
 done
+if [ -n "$QUALIFY_SERIAL" ]; then
+  [[ "$QUALIFY_SERIAL" =~ ^[A-Za-z0-9_-]{4,64}$ ]] && [[ "$QUALIFY_SERIAL" != HUA0BWUT ]] &&
+    [ -n "$KEYS_HEADER" ] && ! "$HOST" && ! "$DEVICE_TEST" ||
+    { echo "Qualification requires a spare physical serial and owner system public keys" >&2; exit 2; }
+  KEYS_HEADER=$(cd "$(dirname "$KEYS_HEADER")" && pwd)/$(basename "$KEYS_HEADER")
+  python3 -I - "$PWD/../tools" "$KEYS_HEADER" <<'TRUST'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+import release
+header = Path(sys.argv[2])
+if header.name != 'updater_keys.h':
+    raise SystemExit('Use the original owner public export')
+release.public_trust(header.parent)
+TRUST
+  OUT="$OUT/spare-qualification/$QUALIFY_SERIAL"
+  umask 077
+fi
 mkdir -p "$OUT"
 ARGS=(-Wall -Wextra -Werror -O1)
 if [ -n "$KEYS_HEADER" ]; then
@@ -48,7 +68,9 @@ if $DEVICE_TEST; then
 fi
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/thinkos-updater.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
+cp module-target.sh "$STAGE/"
 cp -R "$MODULE/META-INF" "$MODULE/module.prop" "$MODULE/customize.sh" "$MODULE/service.sh" "$MODULE/sepolicy.rule" "$STAGE/"
+if [ -n "$QUALIFY_SERIAL" ]; then printf '%s' "$QUALIFY_SERIAL" > "$STAGE/qualify-spare"; fi
 mkdir -p "$STAGE/bin" "$STAGE/licenses" "$STAGE/guard"
 cp "$MODULE/guard/post-fs-data.sh" "$MODULE/guard/service.sh" "$STAGE/guard/"
 # The guard's policy comes from the same settings schema as the app's (defaults unless overridden above); the installer places it once.
