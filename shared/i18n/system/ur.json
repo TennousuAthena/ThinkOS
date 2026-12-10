@@ -360,6 +360,7 @@
   "setting_mode_minimum_switch_s": "تبدیلی کا کم سے کم وقفہ",
   "setting_mode_engaged_delay_s": "تعامل کی تاخیر کی حد",
   "setting_sleep_start_delay_s": "نیند کی تاخیر کی حد",
+  "setting_sleep_tap_reset_s": "ٹیپ گنتی ری سیٹ وقفہ",
   "setting_redshift_dark_dwell_s": "اندھیرے میں قیام",
   "setting_redshift_window_dwell_s": "موڈ کے وقت میں قیام",
   "setting_redshift_polar_start": "قطبی سرخ منتقلی شروع",

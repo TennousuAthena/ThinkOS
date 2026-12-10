@@ -1,7 +1,11 @@
 package moe.kiwi.thinkos.core
 
-/** A complete single-finger tap counts once. A new sleep session starts at zero. */
-internal class SleepTaps(private val slop: Float, private val longPressMillis: Int, private val debounceMillis: Long) {
+/**
+ * A complete single-finger tap counts once, and the sixth in a row wakes. A pause longer than [resetMillis] starts the
+ * count again, so stray touches through a night never add up. A new sleep session starts at zero.
+ */
+internal class SleepTaps(private val slop: Float, private val longPressMillis: Int, private val debounceMillis: Long,
+                         private val resetMillis: Long) {
     private data class Down(val id: Int, val x: Float, val y: Float, val time: Long)
     private var down: Down? = null
     private var lastTap: Long? = null
@@ -24,6 +28,7 @@ internal class SleepTaps(private val slop: Float, private val longPressMillis: I
         cancelGesture()
         if (time - start.time !in 0 until longPressMillis.toLong()) return false
         if (lastTap?.let { start.time - it < debounceMillis } == true) return false
+        if (lastTap?.let { start.time - it > resetMillis } == true) count = 0
         lastTap = time
         if (++count < 6) return false
         reset()

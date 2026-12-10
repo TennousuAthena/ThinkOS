@@ -362,6 +362,7 @@
     <string name="setting_mode_minimum_switch_s">Минимальный интервал смены</string>
     <string name="setting_mode_engaged_delay_s">Предел задержки при касании</string>
     <string name="setting_sleep_start_delay_s">Предел задержки сна</string>
+    <string name="setting_sleep_tap_reset_s">Пауза сброса нажатий</string>
     <string name="setting_redshift_dark_dwell_s">Время в темноте</string>
     <string name="setting_redshift_window_dwell_s">Время в интервале</string>
     <string name="setting_redshift_polar_start">Начало полярного красного</string>

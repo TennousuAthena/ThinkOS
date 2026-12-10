@@ -360,6 +360,7 @@
   "setting_mode_minimum_switch_s": "Intervalle minimal",
   "setting_mode_engaged_delay_s": "Délai maximal d’interaction",
   "setting_sleep_start_delay_s": "Délai maximal du sommeil",
+  "setting_sleep_tap_reset_s": "Pause qui remet à zéro",
   "setting_redshift_dark_dwell_s": "Durée d’obscurité",
   "setting_redshift_window_dwell_s": "Durée dans la plage",
   "setting_redshift_polar_start": "Début rouge polaire",

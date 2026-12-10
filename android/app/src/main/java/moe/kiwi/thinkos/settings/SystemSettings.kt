@@ -22,6 +22,7 @@ object SystemSettings {
         const val SLEEP_END = "sleep.end"
         const val SLEEP_BACKLIGHT_VERIFIED = "sleep.backlight_verified"
         const val SLEEP_TAP_DEBOUNCE = "sleep.tap_debounce_ms"
+        const val SLEEP_TAP_RESET = "sleep.tap_reset_s"
         const val MODE_MANUAL_HOLD = "mode.manual_hold"
         const val DARK_BELOW = "theme.dark_below_lux"
         const val LIGHT_ABOVE = "theme.light_above_lux"
@@ -233,6 +234,7 @@ class SystemValues(private val store: SettingsStore) {
     val sleepBacklightVerified: Boolean get() = store.resolved(SettingsStore.SYSTEM, SystemSettings.Keys.SLEEP_BACKLIGHT_VERIFIED)
         .let { it.overridden && it.value == true }
     val sleepTapDebounce: Long get() = number(SystemSettings.Keys.SLEEP_TAP_DEBOUNCE).toLong()
+    val sleepTapReset: Long get() = (number(SystemSettings.Keys.SLEEP_TAP_RESET) * 1000).toLong()
     val keepAwakeVideo: Boolean get() = bool(SystemSettings.Keys.MEDIA_KEEP_AWAKE_VIDEO)
 }
 

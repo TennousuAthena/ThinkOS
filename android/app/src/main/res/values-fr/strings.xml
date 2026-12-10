@@ -362,6 +362,7 @@
     <string name="setting_mode_minimum_switch_s">Intervalle minimal</string>
     <string name="setting_mode_engaged_delay_s">Délai maximal d’interaction</string>
     <string name="setting_sleep_start_delay_s">Délai maximal du sommeil</string>
+    <string name="setting_sleep_tap_reset_s">Pause qui remet à zéro</string>
     <string name="setting_redshift_dark_dwell_s">Durée d’obscurité</string>
     <string name="setting_redshift_window_dwell_s">Durée dans la plage</string>
     <string name="setting_redshift_polar_start">Début rouge polaire</string>

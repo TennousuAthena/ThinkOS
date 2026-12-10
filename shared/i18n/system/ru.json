@@ -360,6 +360,7 @@
   "setting_mode_minimum_switch_s": "Минимальный интервал смены",
   "setting_mode_engaged_delay_s": "Предел задержки при касании",
   "setting_sleep_start_delay_s": "Предел задержки сна",
+  "setting_sleep_tap_reset_s": "Пауза сброса нажатий",
   "setting_redshift_dark_dwell_s": "Время в темноте",
   "setting_redshift_window_dwell_s": "Время в интервале",
   "setting_redshift_polar_start": "Начало полярного красного",

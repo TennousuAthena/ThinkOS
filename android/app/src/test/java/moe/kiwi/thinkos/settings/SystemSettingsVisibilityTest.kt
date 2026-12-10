@@ -30,7 +30,7 @@ class SystemSettingsVisibilityTest {
 
     @Test fun tuningAndCoordinatesAreHiddenYetServerDeliverable() {
         val hidden = listOf("theme.night", "theme.dark_below_lux", "theme.light_above_lux", "theme.night_below_lux", "theme.night_above_lux",
-            "mode.minimum_switch_s", "mode.engaged_delay_s", "sleep.start_delay_s", "redshift.dark_dwell_s", "redshift.window_dwell_s", "redshift.polar_start", "redshift.polar_end", "theme.fallback_start", "theme.fallback_end",
+            "mode.minimum_switch_s", "mode.engaged_delay_s", "sleep.start_delay_s", "sleep.tap_reset_s", "redshift.dark_dwell_s", "redshift.window_dwell_s", "redshift.polar_start", "redshift.polar_end", "theme.fallback_start", "theme.fallback_end",
             "location.mode", "location.latitude", "location.longitude", "location.elevation", "location.timezone", "location.search_url", "time.ntp_servers", "time.sync_interval", "media.buffer_s", "media.buffer_mb", "panel.edge_dp", "panel.idle_s", "apps.hidden", "server.url", "server.token", "nav.up_edge_dp", "nav.up_enabled", "nav.back_enabled",
             "plugins.sources", "plugins.trial_s", "plugins.start_batch_ms", "plugins.max_installed", "update.module_health_s", "update.module_guard_poll_s")
         hidden.forEach { assertTrue("$it should be hidden", scope.fields.getValue(it).hidden) }

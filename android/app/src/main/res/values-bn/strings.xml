@@ -362,6 +362,7 @@
     <string name="setting_mode_minimum_switch_s">পরিবর্তনের ন্যূনতম বিরতি</string>
     <string name="setting_mode_engaged_delay_s">মিথস্ক্রিয়ায় বিলম্বের সীমা</string>
     <string name="setting_sleep_start_delay_s">ঘুমের বিলম্বের সীমা</string>
+    <string name="setting_sleep_tap_reset_s">ট্যাপ গণনা রিসেটের বিরতি</string>
     <string name="setting_redshift_dark_dwell_s">অন্ধকারে থাকার সময়</string>
     <string name="setting_redshift_window_dwell_s">মোডের সময়সীমায় থাকা</string>
     <string name="setting_redshift_polar_start">মেরু লোহিত সরণ শুরু</string>

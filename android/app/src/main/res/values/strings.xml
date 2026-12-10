@@ -362,6 +362,7 @@
     <string name="setting_mode_minimum_switch_s">Minimum switch interval</string>
     <string name="setting_mode_engaged_delay_s">Interaction delay limit</string>
     <string name="setting_sleep_start_delay_s">Sleep delay limit</string>
+    <string name="setting_sleep_tap_reset_s">Tap reset gap</string>
     <string name="setting_redshift_dark_dwell_s">Dark light dwell</string>
     <string name="setting_redshift_window_dwell_s">Mode window dwell</string>
     <string name="setting_redshift_polar_start">Polar redshift starts</string>

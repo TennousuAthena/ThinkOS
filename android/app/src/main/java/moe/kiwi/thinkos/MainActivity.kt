@@ -494,7 +494,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         if (next == sleeping) return
         sleeping = next
         sleepTaps = if (sleeping) SleepTaps(ViewConfiguration.get(this).scaledTouchSlop.toFloat(),
-            ViewConfiguration.getLongPressTimeout(), host.system.sleepTapDebounce) else null
+            ViewConfiguration.getLongPressTimeout(), host.system.sleepTapDebounce, host.system.sleepTapReset) else null
         if (sleeping) {
             if (normalTouchStream) {
                 val now = android.os.SystemClock.uptimeMillis()

@@ -43,7 +43,8 @@ class HistoricalBugPropertiesTest {
             val slop = 4f + rng.nextFloat() * 32f
             val longPress = 300 + rng.nextInt(500)
             val debounce = (30 + rng.nextInt(150)).toLong()
-            val taps = SleepTaps(slop, longPress, debounce)
+            val reset = 1_000L + rng.nextInt(5_000)
+            val taps = SleepTaps(slop, longPress, debounce, reset)
             var now = 10_000L
             var validCount = 0
             var lastValidUp: Long? = null
@@ -54,7 +55,9 @@ class HistoricalBugPropertiesTest {
                 val pointerId = rng.nextInt(3)
                 when (rng.nextInt(7)) {
                     0, 1 -> { // Valid tap
-                        val gap = debounce + rng.nextInt(200)
+                        val pause = rng.nextInt(4) == 0 // longer than the window: the count starts again
+                        val gap = if (pause) reset + 1 + rng.nextInt(5_000) else debounce + rng.nextInt(200)
+                        if (pause) validCount = 0
                         val downAt = (lastValidUp ?: now) + gap
                         val dur = rng.nextInt(longPress)
                         val upAt = downAt + dur

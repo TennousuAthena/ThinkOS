@@ -362,6 +362,7 @@
     <string name="setting_mode_minimum_switch_s">تبدیلی کا کم سے کم وقفہ</string>
     <string name="setting_mode_engaged_delay_s">تعامل کی تاخیر کی حد</string>
     <string name="setting_sleep_start_delay_s">نیند کی تاخیر کی حد</string>
+    <string name="setting_sleep_tap_reset_s">ٹیپ گنتی ری سیٹ وقفہ</string>
     <string name="setting_redshift_dark_dwell_s">اندھیرے میں قیام</string>
     <string name="setting_redshift_window_dwell_s">موڈ کے وقت میں قیام</string>
     <string name="setting_redshift_polar_start">قطبی سرخ منتقلی شروع</string>

@@ -362,6 +362,7 @@
     <string name="setting_mode_minimum_switch_s">最短切換間隔</string>
     <string name="setting_mode_engaged_delay_s">互動推遲上限</string>
     <string name="setting_sleep_start_delay_s">睡眠推遲上限</string>
+    <string name="setting_sleep_tap_reset_s">點按歸零間隔</string>
     <string name="setting_redshift_dark_dwell_s">暗處持續時間</string>
     <string name="setting_redshift_window_dwell_s">模式窗口持續</string>
     <string name="setting_redshift_polar_start">極地紅移開始</string>

@@ -210,6 +210,16 @@
       "level": "hidden",
       "format": "duration"
     },
+    "sleep.tap_reset_s": {
+      "type": "number",
+      "label": "@setting.sleep.tap_reset_s",
+      "default": 3,
+      "min": 1,
+      "max": 60,
+      "step": 1,
+      "level": "hidden",
+      "format": "duration"
+    },
     "redshift.dark_dwell_s": {
       "type": "number",
       "label": "@setting.redshift.dark_dwell_s",

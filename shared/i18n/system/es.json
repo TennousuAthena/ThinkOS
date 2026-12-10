@@ -360,6 +360,7 @@
   "setting_mode_minimum_switch_s": "Intervalo mínimo de cambio",
   "setting_mode_engaged_delay_s": "Límite de demora al interactuar",
   "setting_sleep_start_delay_s": "Límite de demora del sueño",
+  "setting_sleep_tap_reset_s": "Pausa que reinicia los toques",
   "setting_redshift_dark_dwell_s": "Permanencia a oscuras",
   "setting_redshift_window_dwell_s": "Permanencia en la franja",
   "setting_redshift_polar_start": "Inicio rojo polar",
