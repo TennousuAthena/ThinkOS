@@ -4,6 +4,8 @@
 /* Only the board node selected by the daemon is ever read or written. Virtual
  * time and a regular file can drive the same lease logic in host tests. */
 #define DARK_LEASE_US 20000000LL
+/* A black node with no lease was left by a daemon that died while dark: this is what it is lit to again. */
+#define DARK_ORPHAN_RESTORE 10
 struct dark_lease {
     const char *node;
     int saved;
@@ -55,12 +57,19 @@ static int dark_begin(struct dark_lease *lease, int64_t now)
 {
     if (lease->deadline) return 0;
     int current = dark_read(lease->node);
-    if (current <= 0) return 0;
-    lease->saved = current;
+    if (current < 0) return 0;
+    lease->saved = current ? current : DARK_ORPHAN_RESTORE;
     lease->deadline = now + DARK_LEASE_US;
     if (dark_write(lease->node, 0) && dark_read(lease->node) == 0) return 1;
     dark_end(lease);
     return 0;
+}
+
+/* The app's own release: it must light the screen even if this process never held the lease. */
+static int dark_release(struct dark_lease *lease)
+{
+    if (!lease->deadline && dark_read(lease->node) == 0) return dark_write(lease->node, DARK_ORPHAN_RESTORE);
+    return dark_end(lease);
 }
 
 static int dark_keep(struct dark_lease *lease, int64_t now)

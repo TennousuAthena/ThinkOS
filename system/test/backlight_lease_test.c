@@ -27,7 +27,14 @@ int main(void)
     assert(dark_begin(&lease, 0) && dark_end(&lease) && dark_read(path) == 13);
     assert(dark_begin(&lease, 0) && dark_write(path, 17));
     assert(!dark_keep(&lease, 1) && dark_end(&lease) && dark_read(path) == 17);
+    /* A daemon killed while dark leaves the node at 0; its successor holds nothing. */
+    struct dark_lease fresh = {path, 0, 0};
+    assert(dark_write(path, 0));
+    assert(dark_begin(&fresh, 0) && dark_end(&fresh) && dark_read(path) == DARK_ORPHAN_RESTORE);
+    assert(dark_write(path, 0));
+    assert(dark_release(&fresh) && dark_read(path) == DARK_ORPHAN_RESTORE);
+    assert(dark_write(path, 21) && dark_release(&fresh) && dark_read(path) == 21);
     unlink(path);
-    puts("PASS capture/blackout/release/expiry/late renewal/external brightness");
+    puts("PASS capture/blackout/release/expiry/late renewal/external brightness/orphaned black node");
     return 0;
 }

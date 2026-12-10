@@ -1,6 +1,6 @@
 id=thinkos-power
 name=ThinkOS Power Guard
-version=v0.8
-versionCode=8
+version=v0.9
+versionCode=9
 author=ThinkOS
 description=ThinkOS 电源服务。支持应用确认后的手动关机和睡眠背光租约。Starfire 监测供电轨；Sparrow 默认仅处理手动请求，自动掉电保护需本机校准。

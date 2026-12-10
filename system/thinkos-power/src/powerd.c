@@ -589,7 +589,7 @@ static void service_socket(void)
             if (!cfg.dry && !cfg.replay && !emergency_started) {
                 if (!strcmp(line, "DARK_BEGIN")) ok = dark_begin(&sleep_dark, now_us());
                 else if (!strcmp(line, "DARK_KEEP")) ok = dark_keep(&sleep_dark, now_us());
-                else ok = dark_end(&sleep_dark);
+                else ok = dark_release(&sleep_dark);
             }
             reply(fd, ok ? "OK\n" : "ERR backlight unavailable\n");
         }

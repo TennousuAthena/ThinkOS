@@ -20,6 +20,7 @@ import android.widget.FrameLayout
 import moe.kiwi.thinkos.core.Mode
 import moe.kiwi.thinkos.core.SleepTaps
 import moe.kiwi.thinkos.device.SleepBacklight
+import moe.kiwi.thinkos.device.windowBrightness
 import android.view.WindowManager
 import android.view.Window
 import moe.kiwi.thinkos.core.OnboardingPolicy
@@ -515,7 +516,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         updateSleepBacklight()
     }
     override fun onBrightness(value: Float) {
-        val next = value.coerceIn(0.03f, 1f)
+        val next = windowBrightness(value)
         displayBrightness = next
         val now = android.os.SystemClock.uptimeMillis()
         val elapsed = now - lastBrightnessApplyAt
