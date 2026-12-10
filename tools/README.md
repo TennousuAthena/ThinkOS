@@ -165,7 +165,7 @@ python3 tools/tests/responsiveness_device.py --repeat 30 --fixture --theme DARK 
 
 ADR-046工具：`global_home_device.py`检查ThinkOS里中文横竖屏实际底缘Home、控制栏打开时先Back/再Home和已经在首页的处理。`global_back_device.py`默认用临时app_process运行同一固定Back发射函数，检查真实API27投递、普通UID不能跨应用注入、debug同UID私有Home与原生弹窗/维护/冷进程；默认不加载模块，报告明确区分范围。`apps_foreign_panel_device.py --home-signal`使用临时协议2/full策略，验证不取焦点的顶部和左缘窗口；Home走DUMP保护的同UID夹具，不冒充已加载系统钩子。
 
-人工持久安装immersive1.2、shell1.1并重启后，`global_back_device.py --native-gestures`才测试物理外部Left/Bottom、外部控制栏优先Back、静音视频、安卓设置及真实系统栏状态。该选项不安装或写模块策略，前置不符直接停止；IME/权限窗口和角落起手另列待验。旧up_gesture_device.py的launcher/离开前页目标属于ADR-045历史，不能作为ADR-046通过证据。
+持久安装immersive1.2、shell1.1并重启后，`global_back_device.py --native-gestures`才测试物理外部Left/Bottom、外部控制栏优先Back、静音视频、安卓设置及真实系统栏状态。该选项不安装或写模块策略，前置不符直接停止；IME/权限窗口和角落起手另列待验。旧up_gesture_device.py的launcher/离开前页目标属于ADR-045历史，不能作为ADR-046通过证据。
 
 ## OTA 根证书
 

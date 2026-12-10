@@ -151,7 +151,7 @@
 
 **交付**
 - OTA：签名目录、可续传可换源的下载、APK 免提示安装与回滚；系统设置“自动安装更新”（默认开，只在安静时段安装）
-- 系统模块 OTA：root 守护进程 `thinkos-updater`（第一次人工安装，独立验签，带启动守卫），覆盖 `thinkos-cast`、`thinkos-immersive`、`timesync` 和它自己
+- 系统模块 OTA：root 守护进程 `thinkos-updater`（第一次用安装脚本装，独立验签，带启动守卫），覆盖 `thinkos-cast`、`thinkos-immersive`、`timesync` 和它自己
 - 插件仓库：`thinkos-registry`（PR、CI 校验、签名目录、内容寻址文件）；设备上的插件中心 `hub`；安装前原生确认框；堵上角色抢占
 - 新用户引导：内置插件 `welcome`，顺序仿照苹果（你好、语言、地区、Wi-Fi、数据与隐私、设备管理、软件更新、位置、外观、手势、欢迎），可跳过；手势练习；选地区时经系统模块定下系统时区
 - 公开发布：ADR-043 清单（发布完整版 APK 的同时公开完整源码）、正式证书、面向普通人的装机指南和脚本

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 把 ThinkOS Power Guard 模块装到设备上。这一步由人来执行：它会在 /data/adb/modules 里留下开机启动的 root 守护进程。
+# 把 ThinkOS Power Guard 模块装到设备上。注意：它会在 /data/adb/modules 里留下开机启动的 root 守护进程。
 #
 #   system/install-power.sh [设备序列号，默认 HUA0BWUT]
 #

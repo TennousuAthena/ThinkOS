@@ -73,7 +73,7 @@ system/thinkos-certs/
   META-INF/          Magisk 模块包的标准安装器（同 thinkos-cast）
   system/etc/security/cacerts/*
 system/build-certs.sh [--mode add|replace]
-system/install-certs.sh [序列号] [--mode ...]    人工执行
+system/install-certs.sh [序列号] [--mode ...]
 system/test/run-certs.sh                         主机测试
 ```
 
@@ -110,7 +110,7 @@ system/test/run-certs.sh                         主机测试
 - `customize.sh` 的检查对坏包（空目录、少于 100 张、名字不对、不是 PEM）都 abort。
 - 刷新演练：喂一个假的“新版”包，工具打印的差是对的。
 
-### 设备（CERT-3，装和重启归人工）
+### 设备（CERT-3）
 
 | 步骤 | 做什么 | 看什么 |
 |---|---|---|

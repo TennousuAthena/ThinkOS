@@ -8,4 +8,4 @@ export ADB_MDNS=0
 zip="thinkos-shell-$(sed -n 's/^version=//p' thinkos-shell/module.prop).zip"
 adb -s "$serial" push "build/$zip" "/sdcard/Download/$zip"
 adb -s "$serial" shell "su -c 'magisk --install-module /sdcard/Download/$zip'"
-echo "模块已安装。请人工重启；不重启不会启用外部应用下拉。"
+echo "模块已安装。请重启；不重启不会启用外部应用下拉。"

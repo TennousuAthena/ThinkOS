@@ -9,7 +9,7 @@
 | 物理底缘上滑 | 清空ThinkOS返回栈并回home角色的首页；不再回launcher角色的应用磁贴页或外部应用离开前页面 |
 | 物理顶缘下拉 | 同一个ThinkOS PanelHost；外部应用不暂停，视频继续播 |
 
-排版按所有者最新要求主要检查中文。媒体音量持续0；功能优先，性能后置。不实现Server。不安装持久模块、不改变Device Owner、不重启；这些仍由人工完成。
+排版按所有者最新要求主要检查中文。媒体音量持续0；功能优先，性能后置。不实现Server。不改变Device Owner（仍由人工完成）；持久模块安装和重启可由Agent做。
 
 ## 实现边界
 
@@ -33,8 +33,8 @@ thinkos-shell升级为全局隐藏状态栏和导航栏的固定事务，保存/
 - [ ] 外部视频上方的顶部下拉仍不暂停Activity或播放；窗口收起后触摸交还。
 - [ ] 安卓通知/快捷设置和系统导航栏在全部上述场景中都不出现，包括临时栏；横屏左右位置和角落起手也覆盖。
 - [ ] 非授权应用不能请求注入；固定桥异常、旧APK/旧模块、缺模块的路径有界且可退出。
-- [ ] 主机、构建、ABI、真机功能与恢复记录齐全，媒体音量0；持久模块安装后的系统框架联动由人工完成。
+- [ ] 主机、构建、ABI、真机功能与恢复记录齐全，媒体音量0；持久模块安装后的系统框架联动另行验收。
 
 当前设备仍安装thinkos-immersive 1.0，不能证明全局系统栏抑制。2026-11-05补修固定Back失败时ThinkOS原生弹层仍吞系统栏的问题：故障后实际transient-bar guard及visibility计算均保留安卓出口，健康状态的旧ThinkOS兼容抑栏不变。新版1.2已重新构建，69项immersive主机检查、18项system主机检查通过；Shell1.1固定事务此前11项通过并已重新构建。新产物摘要见`artifacts/app/APP-8/global/0.1.11/builds.json`，没有安装或重启。普通APK只含armeabi-v7a、min/target27。既有分层证据和保留失败见`artifacts/app/APP-8/global/report.md`与`qualification.json`，不把临时app_process或同UIDHome夹具算成真实系统回调加载。
 
-持久模块由人工按system/README.md安装、启用系统框架作用域并重启。之后可运行`python3 tools/tests/global_back_device.py --native-gestures --output artifacts/app/APP-8/global/module-device`；此模式必须看到已安装1.2及协议2，只读检查就绪条件，不安装、不重启、不临时覆盖系统策略；真实物理Left/Bottom与顶缘控制栏、静音视频、两条系统栏状态会逐项记录。IME/权限窗口与角落起手仍需完成相应实机验收，不能只看脚本的complete字段。
+持久模块按system/README.md安装、启用系统框架作用域并重启。之后可运行`python3 tools/tests/global_back_device.py --native-gestures --output artifacts/app/APP-8/global/module-device`；此模式必须看到已安装1.2及协议2，只读检查就绪条件，不安装、不重启、不临时覆盖系统策略；真实物理Left/Bottom与顶缘控制栏、静音视频、两条系统栏状态会逐项记录。IME/权限窗口与角落起手仍需完成相应实机验收，不能只看脚本的complete字段。

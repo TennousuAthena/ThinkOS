@@ -1,6 +1,6 @@
 # 19 · 新机刷机与设置（Agent 全自动手册）
 
-> 新入口：面向所有者的 [安装指南](installation-guide.md) 与 [金镜像/批量指南](golden-image-guide.md)。`tools/provision.py install|batch` 默认只生成计划；显式 `--apply-app` 也只执行已验证正式 APK、所选语言授权、白名单与启动。EDL、清数据、Device Owner、持久模块和重启始终由所有者操作。本页历史命令只在对应的新机初始化授权下适用，当前开发/调试授权不等于刷机授权。末尾部署改用实际已签发行产物及 GPL 安装信息，不能把开发 debug 包作为正式交付。
+> 新入口：面向所有者的 [安装指南](installation-guide.md) 与 [金镜像/批量指南](golden-image-guide.md)。`tools/provision.py install|batch` 默认只生成计划；显式 `--apply-app` 也只执行已验证正式 APK、所选语言授权、白名单与启动。EDL、清数据、Device Owner 始终由所有者操作；持久模块和重启可以由 Agent 做。本页历史命令只在对应的新机初始化授权下适用，当前开发/调试授权不等于刷机授权。末尾部署改用实际已签发行产物及 GPL 安装信息，不能把开发 debug 包作为正式交付。
 
 > 目标：用户拿来一台**全新（或变砖/要重置）的 ThinkSmart View CD-18781Y**，只需做少数物理动作并给出 Wi-Fi 信息，其余由 Agent 按本文自动完成，最终得到与 `02-device.md` §2 一致的设备，并装好 ThinkOS。
 >
@@ -237,7 +237,7 @@ adb shell cat /data/local/tmp/time-sync.log  # 应有 "got from ..." 与 "done"
 
 正式交付先由所有者按`tools/OWNER-RELEASE.md`准备真实发行目录，核对最终`release-preparation.json`、实际APK与证书摘要及对应源码。正常新机使用正式release；不能仅凭`app-release.apk`文件名认定已正式签名，也不能把缺少签名配置时回退的debug证书当作正式证书。
 
-按[安装指南](installation-guide.md) §3提供实际APK、更新器签名产物、公钥和完整摘要，先生成`tools/provision.py install --dry-run`计划。只有显式`--apply-app`才执行其中已验证正式APK的应用阶段；它不刷机、清数据、设置Device Owner、持久装模块或重启。首次更新器与模块外守卫由所有者分别按`system/thinkos-updater/README.md`及`system/thinkos-updater/guard/README.md`部署；本轮更新器/守卫只在备用机验收，禁止安装到HUA0BWUT。
+按[安装指南](installation-guide.md) §3提供实际APK、更新器签名产物、公钥和完整摘要，先生成`tools/provision.py install --dry-run`计划。只有显式`--apply-app`才执行其中已验证正式APK的应用阶段；它不刷机、清数据、设置Device Owner、持久装模块或重启。首次更新器与模块外守卫分别按`system/thinkos-updater/README.md`及`system/thinkos-updater/guard/README.md`部署；本轮更新器/守卫只在备用机验收，禁止安装到HUA0BWUT。
 
 仅工程调试才用`ANDROID_SERIAL=<实际设备序列号> tools/deploy.sh`构建安装debug；如需与正式版互相覆盖，必须由所有者预先配置同一正式证书。该命令不能代替正式发布准备或新机整体验收，也不扩大本页§0的初始化授权。
 
@@ -287,7 +287,7 @@ adb -s <序列号> shell dumpsys deviceidle whitelist +moe.kiwi.thinkos
 → 用户再进 EDL → edl w boot magisk_patched.img → edl reset §4.3
 → 等 adb → 装 Magisk APK，确认 root §5.1
 → 开 Zygisk，装 busybox / timesync / vector，重启 §5.2
-→ settings 固化 + 连 Wi-Fi §6 → 审核正式发行产物，按安装指南完成应用阶段及人工模块步骤 §7 → 验收 §8
+→ settings 固化 + 连 Wi-Fi §6 → 审核正式发行产物，按安装指南完成应用阶段及模块步骤 §7 → 验收 §8
 ```
 
 用户在全程只需要：接线、两次按键进 EDL（可能加一次进 recovery）、提供 Wi-Fi 密码。

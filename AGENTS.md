@@ -6,14 +6,15 @@
 
 **角色以用户这一次的指令为准**，不要默认自己是开发；拿不准就问。
 
-- **开发（含测试）**：写代码、跑测试、在设备上调试。应用层（Kotlin、JNI 桥与 Lua 运行时集成、资源、插件、Go 服务端、构建脚本）和系统层代码（ADR-033：需要系统权限的能力写成 Magisk 模块放在 `system/`，源码、构建、主机测试都归开发）。在设备上可以用不持久的方式跑（`/data/local/tmp` 里的程序，重启即消失）。
+- **开发（含测试）**：写代码、跑测试、在设备上调试。应用层（Kotlin、JNI 桥与 Lua 运行时集成、资源、插件、Go 服务端、构建脚本）和系统层代码（ADR-033：需要系统权限的能力写成 Magisk 模块放在 `system/`，源码、构建、主机测试都归开发）。在设备上可以安装系统模块、重启，也可以用不持久的方式跑（`/data/local/tmp` 里的程序）。
 - **架构（决策与文档）**：给判断、方案和文档，不写代码，不改设备，除非用户在这一条消息里明确要求。只读地看设备、查资料可以。
 
 不管什么角色：
 
 | 类别 | 规则 |
 |---|---|
-| 人工做 | 刷机、把模块装进 `/data/adb/modules`（`system/install*.sh`）、改系统分区、重启设备、设置或清除 Device Owner。写好步骤和检查方法，交给所有者；已装的状态见 `docs/02-device.md`。例外：用户明确说“初始化新机”时，`docs/19` 授权执行其中列出的命令 |
+| Agent 可以做 | 安装系统模块（`system/install*.sh`，装进 `/data/adb/modules`）、重启设备。做完核对设备状态，已装的状态记到 `docs/02-device.md` |
+| 人工做 | 刷机、改系统分区、设置或清除 Device Owner。写好步骤和检查方法，交给所有者。例外：用户明确说“初始化新机”时，`docs/19` 授权执行其中列出的命令 |
 | 每次要所有者明确同意 | 提交、推送、开 PR、建仓库、改仓库可见性、发 Release |
 | 先告知再做 | 性能测试（`tools/bench.sh`、`clock_accuracy_device.py` 等）：功能先在设备上确认，再告知，再跑 |
 | 不做 | 点击或用脚本操作 Mac 的窗口（请所有者点，事后读日志）；把正式证书、通道钥匙、系统钥匙放进仓库、CI 或日志；在共享工作树上执行 `git stash`、`git checkout --`、`git reset --hard`、`git clean` 或还原他人未提交改动（动手前先 `git status`） |
@@ -74,7 +75,7 @@ docs/       设计文档，目录结构见 docs/03-architecture.md
   - 契约生成：`python3 shared/gen/gen_kotlin.py && python3 shared/gen/gen_go.py`
   - 系统字符串（11 语言）：先改 `shared/i18n/system/*.json`，再跑 `python3 tools/gen_android_strings.py`
 - 插件格式与 `tos.*` API 以 `docs/06-plugins.md` 为准。
-- **更新分发与构建（ADR-041）**：OTA 与插件目录的下载、验签、安装由原生 `update/` 与 registry 组件负责；Lua 仅调用 `tos.update.*`、`tos.plugins.*`，不用 `tos.http` 拉取安装包或目录。系统模块 OTA 经独立系统根验签与固定 id 白名单的 `thinkos-updater`；正式签名与本地 `tools/release.sh prepare` 见 `tools/OWNER-RELEASE.md`（私钥与口令不进仓库/CI/日志）。首次持久部署、守卫、Device Owner、刷机和重启仍依上方权限归人工。
+- **更新分发与构建（ADR-041）**：OTA 与插件目录的下载、验签、安装由原生 `update/` 与 registry 组件负责；Lua 仅调用 `tos.update.*`、`tos.plugins.*`，不用 `tos.http` 拉取安装包或目录。系统模块 OTA 经独立系统根验签与固定 id 白名单的 `thinkos-updater`；正式签名与本地 `tools/release.sh prepare` 见 `tools/OWNER-RELEASE.md`（私钥与口令不进仓库/CI/日志）。首次持久部署、守卫和重启可由 Agent 做；Device Owner 和刷机仍依上方权限归人工。
 
 ## 构建与设备
 

@@ -24,7 +24,7 @@ ThinkOS 是运行在 ThinkSmart View 上的 **Kiosk 主应用（设备外壳）*
 
 **流媒体播放已实现并在真机验收（2026-11-01，API 7 / ADR-030）**：本地音视频与 HLS / DASH / RTSP / 渐进式 HTTP，常见容器与编码（含 AC-3 / DTS / ALAC 音频），旁路与内嵌字幕，音轨切换，直播与断线自动恢复，系统插件 `player`。设计、支持矩阵、验收数据和已知限制见 [流媒体播放](docs/27-streaming.md)。
 
-**投屏接收已实现，真实发送端待验收（2026-11-01，ADR-031 / ADR-033）**：DLNA、AirPlay 视频推送与屏幕镜像、Miracast 屏幕共享都走 OS 的同一个播放器；Miracast 需要系统层模块 `system/thinkos-cast`（root 守护进程，由人工装进设备）。在真机上用脚本扮演的发送端通过了自动检查，华为手机与 iPhone 的实测还没做（AirPlay 镜像用到 GPLv3 的 FairPlay 代码，所以完整版 APK 按 GPLv3 发布，见文末“许可证”）。记录、限制与验收步骤见 [投屏接收](docs/28-casting.md)，系统层说明见 [system/README.md](system/README.md)。
+**投屏接收已实现，真实发送端待验收（2026-11-01，ADR-031 / ADR-033）**：DLNA、AirPlay 视频推送与屏幕镜像、Miracast 屏幕共享都走 OS 的同一个播放器；Miracast 需要系统层模块 `system/thinkos-cast`（root 守护进程，需装进设备）。在真机上用脚本扮演的发送端通过了自动检查，华为手机与 iPhone 的实测还没做（AirPlay 镜像用到 GPLv3 的 FairPlay 代码，所以完整版 APK 按 GPLv3 发布，见文末“许可证”）。记录、限制与验收步骤见 [投屏接收](docs/28-casting.md)，系统层说明见 [system/README.md](system/README.md)。
 
 **API 8 已有操作栏、音乐界面和电视**：顶部下拉操作栏提供媒体、亮度、音量和网络入口；原生音乐界面包含封面、队列和迷你播放条；`iptv` 插件提供频道列表、线路检测、收藏和节目单。沉浸式系统模块与应用返回手势也已实现。实现与验收边界分别见 [操作栏](docs/29-panel-and-apps.md)、[音乐界面](docs/30-player-ui.md)、[电视](docs/31-iptv.md)、[应用与返回](docs/33-apps-and-back.md)。
 

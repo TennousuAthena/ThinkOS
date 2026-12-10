@@ -237,7 +237,7 @@ ThinkOS 不只是一个安卓应用，也是一套对安卓的整体改动：需
 
 `system/build.sh` 生成 armv7 模块包 `system/build/thinkos-cast-v1.2.zip`。`system/build.sh --host` 生成主机版，`python3 -I system/test/test_wfdd.py` 运行控制接口、异常恢复和原厂状态保留测试。
 
-**安装是人工的一步**：模块会在 `/data/adb/modules` 里留下开机启动的 root 进程，所以它由你来装（`system/install.sh`，或把 zip 放到设备上用 Magisk 装），装完重启；应用里打开“用 Miracast 接收投屏”才会开始广播。本次开发中为了测试，用一个不持久的方式在 `/data/local/tmp` 里跑了同一份程序（重启后消失）。见 `system/README.md`。
+**安装是单独的一步**：模块会在 `/data/adb/modules` 里留下开机启动的 root 进程（`system/install.sh`，或把 zip 放到设备上用 Magisk 装），装完重启；应用里打开“用 Miracast 接收投屏”才会开始广播。本次开发中为了测试，用一个不持久的方式在 `/data/local/tmp` 里跑了同一份程序（重启后消失）。见 `system/README.md`。
 
 ## 13. 用你的手机验收
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 把 ThinkOS Immersive 模块（Vector 模块 APK）装到设备上。这一步由人来执行：它改的是系统框架的行为，而且要重启设备才生效。
+# 把 ThinkOS Immersive 模块（Vector 模块 APK）装到设备上。注意：它改的是系统框架的行为，而且要重启设备才生效。
 #
 #   system/install-immersive.sh [设备序列号，默认 HUA0BWUT]
 #
@@ -43,6 +43,6 @@ else
 fi
 echo
 echo "已装好并启用 $(basename "$APK")，作用范围是系统框架。重启设备后生效（adb 重启后可能要一会儿才回来）。"
-echo "两个模块都由人工安装并重启后：python3 tools/tests/global_back_device.py --native-gestures 验证全局手势"
+echo "两个模块都安装并重启后：python3 tools/tests/global_back_device.py --native-gestures 验证全局手势"
 echo "Vector 日志应包含 requestTransientBars、updateSystemBarsLw、onSwipeFromBottom、onSwipeFromLeft 四类 hook。"
 echo "（su -c 'grep -rh ThinkOS-immersive /data/adb/lspd/log'）"

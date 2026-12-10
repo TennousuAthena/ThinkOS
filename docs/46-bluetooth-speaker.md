@@ -31,9 +31,9 @@
 
 ### 2.1 打开接收端：资源叠加层（不自己写蓝牙）
 
-- 做一个目标为 `com.android.bluetooth` 的叠加层，把 `profile_supported_a2dp_sink` 和 `profile_supported_avrcp_controller` 改成 true，打包成 Magisk 模块 `thinkos-btsink`（系统层，ADR-033）。持久安装和重启由人工。仓库里已有同类构建的先例（`system/build-immersive.sh` 用 aapt2、签名、不用 Gradle）。
+- 做一个目标为 `com.android.bluetooth` 的叠加层，把 `profile_supported_a2dp_sink` 和 `profile_supported_avrcp_controller` 改成 true，打包成 Magisk 模块 `thinkos-btsink`（系统层，ADR-033）。持久安装和重启可由 Agent 做。仓库里已有同类构建的先例（`system/build-immersive.sh` 用 aapt2、签名、不用 Gradle）。
 - 2026-11-05已有只读事实与候选源码：本机`/system/vendor -> /vendor`，OMS已有从`/vendor/overlay`加载且启用的static层；AOSP8.1按该目录可信扫描，并为static层默认启用。模块用Magisk的`system/vendor/overlay/ThinkOSBluetoothSink.apk`映射，`android:isStatic=true`，只改两项资源；API27/arm与原APK SHA均失败关闭。构建/主机测试入口及官方依据见`system/thinkos-btsink/README.md`。
-- **仍没验证：**新层在该ROM的实际扫描/idmap/目标运行期资源、重启后的A2DP sink及配对/声音。必须人工安装并重启后验证，不能以已有另一个static层代表本模块成功。动态`cmd overlay enable`和Vector钩子仅作未实施备选；本实现没有用它们绕过静态加载失败。
+- **仍没验证：**新层在该ROM的实际扫描/idmap/目标运行期资源、重启后的A2DP sink及配对/声音。必须安装并重启后验证，不能以已有另一个static层代表本模块成功。动态`cmd overlay enable`和Vector钩子仅作未实施备选；本实现没有用它们绕过静态加载失败。
 
 ### 2.2 配对（最大风险）
 
@@ -88,13 +88,13 @@
 
 1. **配对策略：**窗口 120 秒、最多 4 个手机、窗口内要不要在屏幕上显示数字比较（提议：显示，手机名加 6 位码）。
 2. **多个手机同时连：**提议同时只保持一个，空闲时后连的替换；正在播放时拒绝新连接。
-3. **装模块和重启的授权**（和 Miracast 的模块同一次重启，见 `36` 的 CAST-1 和 OWN-28）。
+3. **装模块和重启**（已授权；和 Miracast 的模块同一次重启，见 `36` 的 CAST-1 和 OWN-28）。
 
 ## 6. 没验证的
 
 | 项 | 怎么验 |
 |---|---|
-| 设备上两个 `profile_supported_*` 的实际取值 | 原APK默认值已只读确认均false；应用overlay后的有效值/支持档案仍须BT-0人工安装重启后验证，当前不开蓝牙 |
+| 设备上两个 `profile_supported_*` 的实际取值 | 原APK默认值已只读确认均false；应用overlay后的有效值/支持档案仍须BT-0安装重启后验证，当前不开蓝牙 |
 | 叠加层的加载目录、静态还是动态、是否要重启 | API27官方源及本机已知层确认vendor静态方案；模块构建、7项BT主机及常规7+18项通过，产物资源only/API27；本模块真实加载/idmap仍待人工安装重启，不算BT-0通过 |
 | 配对界面在锁定任务下的表现；`setPairingConfirmation` 由系统层代做的办法 | BT-0 |
 | 声音是否走现有扬声器通路；音量与 AVRCP 绝对音量的关系 | BT-0 |

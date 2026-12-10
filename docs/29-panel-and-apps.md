@@ -250,7 +250,7 @@ ThinkOS的id是插件.页面，安卓id是android:包名。OS只启动当前目�
 - 用 `TYPE_APPLICATION_OVERLAY` 放一条顶部窄条接手势，操作栏用同一个 `PanelHost` 放进叠层窗口。外部 App 不暂停，视频也继续播。
 - 需要 `SYSTEM_ALERT_WINDOW`。这是 appop，Device Owner 不能静默授予。
 - 叠层在状态栏之下：外部 App 显示状态栏时，最顶上的 24dp 碰不到。解法是全局隐藏状态栏（`policy_control immersive.status=*`，§7 验证）。
-- 外部 App 里的栏不属于 `thinkos-immersive`（§3.8）：那里的返回键是离开它的路。这两件事都放进新的 Magisk 模块 `system/thinkos-shell`（ADR-033）：`service.sh` 开机执行，**由人工安装**；应用里不加 `su`。
+- 外部 App 里的栏不属于 `thinkos-immersive`（§3.8）：那里的返回键是离开它的路。这两件事都放进新的 Magisk 模块 `system/thinkos-shell`（ADR-033）：`service.sh` 开机执行，需单独安装；应用里不加 `su`。
 - 没装模块时：外部 App 里不能下拉，用 Home 键回来，其它功能不受影响（ADR-015）。
 
 如果窄条方案验证不通过，备选是 root 守护进程读触摸事件并通知应用。这样改动更深，只在必要时才做。

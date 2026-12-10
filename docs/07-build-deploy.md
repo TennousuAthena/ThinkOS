@@ -243,7 +243,7 @@ adb shell am broadcast -n moe.kiwi.thinkos/.DebugReceiver --es command maintenan
 
 正式发行准备由所有者按`tools/OWNER-RELEASE.md`执行`tools/release.sh prepare`：以已审阅提交、正式签名配置及匹配公钥为输入，在仓库外新目录准备APK、所选模块及其原始签名清单、对应源码与摘要。工具只做本地准备，成功状态为`prepared`、`published=false`；不会创建tag、推送、发Release或安装模块。正式钥匙、来源和证书迁移尚未完成，不能把现有debug证书的release冒烟当作正式链路通过。
 
-新机的正常交付使用该流程产出的正式release；同正式证书的debug仅供已授权工程调试，不作为公开发行包。实际安装参数和GPL安装信息见`installation-guide.md`及`19-provisioning-for-agent.md` §7；更新器首次部署、模块外守卫和重启仍归人工，本轮模块故障验收只在备用机、不在HUA0BWUT。
+新机的正常交付使用该流程产出的正式release；同正式证书的debug仅供已授权工程调试，不作为公开发行包。实际安装参数和GPL安装信息见`installation-guide.md`及`19-provisioning-for-agent.md` §7；更新器首次部署、模块外守卫和重启可由Agent执行；本轮模块故障验收只在备用机、不在HUA0BWUT。
 
 ## 9. M0 开发检查
 

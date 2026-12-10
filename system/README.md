@@ -7,9 +7,9 @@ ThinkOS 不只是一个安卓应用，也是一套对安卓的整体改动（ADR
 | `thinkos-cast` | root 守护进程：代应用向 wpa_supplicant 设置 Wi-Fi Display（Miracast）Sink 信息，让手机和电脑能把设备当作无线显示器发现 | `android/.../cast/miracast/` |
 | `thinkos-immersive` | Vector（Xposed）模块1.2：全局抑制临时系统栏与键盘主动显示导航栏；原生左缘固定Back、底缘私有Home通知 | ADR-046全局手势 |
 | `thinkos-shell` | Magisk 开机事务（协议 2）授予 ThinkOS 悬浮窗权限、配置全局系统栏并保存原值 | ADR-046 全局控制栏与返回边缘 |
-| `thinkos-certs` | Mozilla/curl 2026-10-20 的117张根证书，系统目录无痕覆盖；不运行守护进程 | `docs/41-ca-trust.md`；持久安装与重启归人工 |
+| `thinkos-certs` | Mozilla/curl 2026-10-20 的117张根证书，系统目录无痕覆盖；不运行守护进程 | `docs/41-ca-trust.md` |
 | `thinkos-power` | 提供手动关机与背光租约。自动掉电保护使用 VPH_PWR；Sparrow 需先完成本机校准 | [电源行为与物理验收](../docs/40-power-loss.md) |
-| `thinkos-updater` | 独立系统根验签、固定七id的受限模块OTA与应用安装事务；应用只经窄接口提交只读FD，不`su` | `android/.../update/`；未持久部署，首次安装和模块外守卫归人工，仅备用机 |
+| `thinkos-updater` | 独立系统根验签、固定七id的受限模块OTA与应用安装事务；应用只经窄接口提交只读FD，不`su` | `android/.../update/`；未持久部署，首次安装和模块外守卫仅限备用机 |
 | `timesync` | 已纳入源码的开机校时模块 | `system/timesync/`、`build-timesync.sh`；来源见该目录的`ORIGIN.json` |
 | `thinkos-btsink` | 为需要覆盖的 starfire 开启蓝牙接收。Sparrow 原厂已开启相关资源并运行接收服务 | [蓝牙原厂包检查](thinkos-btsink/README.md) |
 
@@ -19,11 +19,11 @@ ThinkOS 不只是一个安卓应用，也是一套对安卓的整体改动（ADR
 
 源码与构建已实现，不代表本机已启用模块OTA。固定七id是`thinkos-updater`、`thinkos-cast`、`thinkos-immersive`、`thinkos-shell`、`thinkos-certs`、`thinkos-power`、`timesync`；模块清单与包先从只读FD复制进root私有目录，再独立验证编入更新器的系统公钥、原始清单签名、包摘要和code防回退。协议不接受任意命令、路径或下载来的公钥，应用没有`su`；没有更新器时应用照常运行。
 
-首次持久安装与重启由所有者按[更新器说明](thinkos-updater/README.md)执行，模块之外的稳定恢复程序、启动脚本及策略另按[恢复守卫说明](thinkos-updater/guard/README.md)部署，不能把仅安装ZIP当作守卫已到位。本轮只准备用机，`install-updater.sh`要求显式`--serial SPARE_SERIAL`，同时拒绝HUA0BWUT及其网络别名；这不是开发Agent安装或重启的授权。
+首次持久安装与重启按[更新器说明](thinkos-updater/README.md)执行，模块之外的稳定恢复程序、启动脚本及策略另按[恢复守卫说明](thinkos-updater/guard/README.md)部署，不能把仅安装ZIP当作守卫已到位。本轮只准备用机，`install-updater.sh`要求显式`--serial SPARE_SERIAL`，同时拒绝HUA0BWUT及其网络别名。
 
 ```sh
 system/build-updater.sh --keys-header /owner/public/updater_keys.h
-# 以下仅由所有者在备用机执行；脚本不会重启
+# 以下仅在备用机执行；脚本不会重启
 system/install-updater.sh --keys-header /owner/public/updater_keys.h --serial SPARE_SERIAL
 ```
 
@@ -41,7 +41,7 @@ thinkos-power/
   src/powerd.c        守护进程
   META-INF/           Magisk 模块包的标准安装器
 build-power.sh        构建（armeabi-v7a 模块包；--host 出本机测试版）
-install-power.sh      构建并装到设备（人工执行）
+install-power.sh      构建并装到设备
 test/run-power.sh     主机测试，28 项：17 项回放样本验证判断逻辑，11 项对着假的 sysfs 跑完整流程
 ```
 
@@ -51,7 +51,7 @@ test/run-power.sh     主机测试，28 项：17 项回放样本验证判断逻�
 system/build-power.sh                 # system/build/thinkos-power-v0.1.zip
 system/test/run-power.sh              # 28 项
 python3 -I tools/tests/power_device.py   # 真机上 11 项，对着假的供电轨，不碰真实的
-system/install-power.sh               # 装到设备（人工）；装完重启
+system/install-power.sh               # 装到设备；装完重启
 ```
 
 用法（调试，不持久；程序放 `/data/local/tmp`，重启即消失）：
@@ -78,9 +78,9 @@ shell.sh只操作固定ThinkOS包的SYSTEM_ALERT_WINDOW、policy_control和运�
 
 构建：system/test/run-shell.sh、system/build-shell.sh，产物system/build/thinkos-shell-v1.1.zip；system/test/run-immersive.sh、system/build-immersive.sh生成thinkos-immersive-1.2.apk。ZIP只支持Magisk应用/CLI，不包含recovery安装器，依据[Magisk模块格式](https://topjohnwu.github.io/Magisk/guides.html#magisk-module-installer)。本项目MIT代码，无新增第三方库、原生库或GPL来源复制。
 
-持久步骤仅由人工执行：先装新版ThinkOS APK，再运行system/install-immersive.sh和system/install-shell.sh HUA0BWUT，按安装说明启用系统框架作用域，最后人工重启。脚本不会自动重启。不要在当前1.0模块上把全局模式当作已生效；安装后的真实系统回调/临时栏验证仍待人工步骤。
+持久步骤：先装新版ThinkOS APK，再运行system/install-immersive.sh和system/install-shell.sh HUA0BWUT，按安装说明启用系统框架作用域，最后重启。脚本不会自动重启。不要在当前1.0模块上把全局模式当作已生效；安装后的真实系统回调/临时栏验证仍待完成。
 
-卸载Magisk模块并重启会运行uninstall.sh。只想禁用时，人工先运行`adb shell "su -c 'sh /data/adb/modules/thinkos-shell/shell.sh restore /data/adb/thinkos-shell-state'"`再禁用、重启。Agent没有执行这些持久步骤。
+卸载Magisk模块并重启会运行uninstall.sh。只想禁用时，先运行`adb shell "su -c 'sh /data/adb/modules/thinkos-shell/shell.sh restore /data/adb/thinkos-shell-state'"`再禁用、重启。Agent没有执行这些持久步骤。
 
 临时功能测试：apps_foreign_panel_device.py --home-signal在/data/local/tmp独立目录运行相同apply/restore，只验证窗口、媒体和私有Home接收者，不加载系统框架钩子；原策略/appop/属性、十文件精确还原。global_home_device.py检查ThinkOS自己的真实底缘Home，global_back_device.py以临时app_process验证同一Back发射函数的API27行为及权限边界，不能代替实际系统手势钩子验收。媒体音量必须为0，不碰静音/音量控件。默认中文，--all-locales不是本轮主验收。
 
@@ -96,7 +96,7 @@ thinkos-cast/
   src/shared_wfd.c  SparrowPRC 原厂 P2P 设置的保存与恢复
   META-INF/         Magisk 模块包的标准安装器
 build.sh            构建（armv7 模块包；--host 出本机测试版）
-install.sh          构建并装到设备（人工执行）
+install.sh          构建并装到设备
 test/               对着假的 wpa_supplicant 的主机测试
 ```
 
@@ -122,7 +122,7 @@ test/               对着假的 wpa_supplicant 的主机测试
 ```bash
 system/build.sh                       # system/build/thinkos-cast-v1.2.zip
 system/build.sh --host && python3 -I system/test/test_wfdd.py
-system/install.sh                     # 装到设备（人工）；装完重启
+system/install.sh                     # 装到设备；装完重启
 ```
 
 starfire 开发时可临时运行同一份程序：
@@ -159,7 +159,7 @@ thinkos-immersive/
   stubs/                         Xposed API 的替身：只参与编译和主机测试，不进 APK（真类由设备上的 Vector 提供）
   test/                          主机测试：假的 PhoneWindowManager 与窗口
 build-immersive.sh               构建（javac + d8 + aapt2 + 调试密钥签名，不用 Gradle）→ build/thinkos-immersive-1.2.apk
-install-immersive.sh             装 APK 到设备（人工执行）
+install-immersive.sh             装 APK 到设备
 test/run-immersive.sh            主机测试，63项（兼容栏、通知、停止包唤醒、全局标志/焦点/弹层/键盘/权限）
 ```
 
@@ -178,7 +178,7 @@ test/run-immersive.sh            主机测试，63项（兼容栏、通知、停
 ```bash
 system/test/run-immersive.sh          # 主机测试，不需要设备
 system/build-immersive.sh             # system/build/thinkos-immersive-1.2.apk（已签名）
-system/install-immersive.sh           # 装到设备（人工）
+system/install-immersive.sh           # 装到设备
 ```
 
 安装脚本装好 APK 后在 Vector 里登记：守护进程在线时（第一次装）用它自带的命令行启用并把作用范围设为系统框架（`su -c '/data/adb/lspd/cli modules enable moe.kiwi.thinkos.immersive'`、`… scope set moe.kiwi.thinkos.immersive system/0'`）；不在线时（重装，见下面的已知限制）直接更正它数据库里记的路径。**更新模块请总是用这个脚本**，不要手动 `adb install -r`。重启设备后生效，Vector 的模块日志里有一行 `ThinkOS-immersive: hooked 1 requestTransientBars method(s)`（`su -c 'grep -rh ThinkOS-immersive /data/adb/lspd/log'`）。验证：`python3 tools/tests/immersive_device.py`（没装模块时顶部与底部的 4 项滑动检查会失败，那是基线；装好后 6/6）。撤销：`cli modules disable` 后重启，或 `adb uninstall moe.kiwi.thinkos.immersive`。
@@ -202,7 +202,7 @@ python3 tools/tests/global_back_device.py --native-gestures --output artifacts/a
 
 - **已在设备上验证**（2026-11-02，Lineage 15.1 / Vector 2.2）：启用并重启后钩子加载，`immersive_device.py` 6/6，面板下拉时没有任何栏；安卓自己的设置页里状态栏和返回 / 主页 / 最近三个按钮照旧。
 - **Vector 2.2 在 Android 8.1 上，只要有一个启用的模块，它的守护进程就会在每次开机后一两秒崩掉**（`NoSuchMethodError: PackageInfo.getLongVersionCode()`，这个方法 API 28 才有；没有模块时不崩，与本模块无关，任何模块都一样）。钩子不受影响：system_server 在启动之初就拿到了模块列表，早于崩溃。后果是：开机后 Vector 管理器和 `cli` 都连不上（`Socket Failure: Connection refused`），也没人更新它记的模块路径。所以重装 APK 后（`/data/app` 里的目录名会变）必须更正路径，`install-immersive.sh` 在守护进程不在线时直接改它数据库里的 `apk_path`（先备份到设备的 `/data/local/tmp/modules_config.db.bak`）；手动 `adb install -r` 会让下次开机钩子找不到文件，验收时就是 2/6。要看模块是否登记：`su -c "sqlite3 /data/adb/lspd/config/modules_config.db 'select * from modules'"`。
-- 1.0历史行为只抑制ThinkOS的临时栏；1.2协议2全局行为须人工更新并重启后另行验收，不能引用1.0记录宣称外部应用已覆盖。
+- 1.0历史行为只抑制ThinkOS的临时栏；1.2协议2全局行为须更新并重启后另行验收，不能引用1.0记录宣称外部应用已覆盖。
 - 目标是 Lineage 15.1（API 27）的 `PhoneWindowManager`；别的 Android 版本方法名或字段不同时模块不起作用，也不会出错。
 
 
@@ -223,11 +223,11 @@ system/build-certs.sh --mode replace
 
 默认replace是所有者决定的终态：目录放空的.replace标记，平台最终只见117张。add仅供E1验证：保留原135张，再增加70张，共205张。原库有两处相同主题、不同DER的文件名冲突（0d69c7e1、d16a5865）；add包把新证书安排在.1，旧.0保留，否则直接覆盖只会剩203张。install-layout.json记录包内映射，certs-source.json记录规范生成结果。add安装前以baseline-sha256.txt逐文件核对原ROM库，不匹配就中止；不能把add包装到已经变化的库上。replace不依赖旧库，输出117张。两种ZIP固定排序、时间和权限，可复现；没有开机脚本、守护进程或SELinux规则。
 
-以下是**人工**步骤，Agent未执行：先按docs/41 §5的E0演练Magisk撤销入口；可先运行system/install-certs.sh HUA0BWUT --mode add，人工重启后运行python3 -I tools/tests/certs_device.py --expect add --output artifacts/certs/CERT-3/E1；再以replace重复E2。脚本本身不重启。设备核验是只读的，检查文件DER/PEM摘要、权限/上下文及debug trust_roots返回的AndroidCAStore数量和排序指纹摘要。仅baseline通过不代表E0撤销演练、E1/E2或公网握手已经通过。
+以下步骤当时未执行：先按docs/41 §5的E0演练Magisk撤销入口；可先运行system/install-certs.sh HUA0BWUT --mode add，重启后运行python3 -I tools/tests/certs_device.py --expect add --output artifacts/certs/CERT-3/E1；再以replace重复E2。脚本本身不重启。设备核验是只读的，检查文件DER/PEM摘要、权限/上下文及debug trust_roots返回的AndroidCAStore数量和排序指纹摘要。仅baseline通过不代表E0撤销演练、E1/E2或公网握手已经通过。
 
-批量：E1/E2通过后再制作WEL-5参考机镜像。既有设备每台由人工安装replace并重启，再用certs_device.py --serial <序列号> --expect replace --output <该设备独立目录>核对；不直接写/system或/data/adb/modules。
+批量：E1/E2通过后再制作WEL-5参考机镜像。既有设备每台安装replace并重启，再用certs_device.py --serial <序列号> --expect replace --output <该设备独立目录>核对；不直接写/system或/data/adb/modules。
 
-刷新：先保留上一版certs-source.json，人工取得新版curl包和匹配certdata.txt并核对来源/哈希；运行生成工具（新的--sha256、--retrieved-on和--diff <旧清单>），审阅增加/移除/一年内到期和distrust-after报告；同步module.prop版本与versionCode，主机测试与单机E1/E2后才发布。MOD-1完成前人工装，之后走签名OTA。目录契约与root更新器均固定同一组七个官方模块，见上方thinkos-updater一节；root验签/事务已有源码和host证据，但未持久部署，不能把契约校验或host结果当作真实模块OTA通过。
+刷新：先保留上一版certs-source.json，人工取得新版curl包和匹配certdata.txt并核对来源/哈希；运行生成工具（新的--sha256、--retrieved-on和--diff <旧清单>），审阅增加/移除/一年内到期和distrust-after报告；同步module.prop版本与versionCode，主机测试与单机E1/E2后才发布。MOD-1完成前直接安装，之后走签名OTA。目录契约与root更新器均固定同一组七个官方模块，见上方thinkos-updater一节；root验签/事务已有源码和host证据，但未持久部署，不能把契约校验或host结果当作真实模块OTA通过。
 
 
-CERT-3联网检查：人工激活add/replace并重启后，先运行certs_device.py，再运行python3 -I tools/tests/certs_tls_device.py --expect add（或replace）--output <新证据目录>。后者会正常安装测试APK、保护/恢复十份应用文件，以设备nc预检后执行应用UID的系统原生TLS；不激活模块、不重启、不播放声音。baseline已实测ISRG X1通过，ISRG X2/GTS R4缺信任根；不能把它当作模块通过。后续add/replace检查要求三站点实际验证到对应根，交叉签名到旧根不算。站点、根指纹与CCADB来源已固定在tools/tests/fixtures/certs-tls/sites.json。
+CERT-3联网检查：激活add/replace并重启后，先运行certs_device.py，再运行python3 -I tools/tests/certs_tls_device.py --expect add（或replace）--output <新证据目录>。后者会正常安装测试APK、保护/恢复十份应用文件，以设备nc预检后执行应用UID的系统原生TLS；不激活模块、不重启、不播放声音。baseline已实测ISRG X1通过，ISRG X2/GTS R4缺信任根；不能把它当作模块通过。后续add/replace检查要求三站点实际验证到对应根，交叉签名到旧根不算。站点、根指纹与CCADB来源已固定在tools/tests/fixtures/certs-tls/sites.json。
