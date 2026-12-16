@@ -71,8 +71,8 @@ WARNING: [CXX5202] This app only has 32-bit [armeabi-v7a] native libraries. Begi
 > Task :app:writeDebugAndroidTestSigningConfigVersions UP-TO-DATE
 
 > Task :app:compileDebugKotlin
-w: file:///Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/src/debug/java/moe/kiwi/thinkos/DebugReceiver.kt:61:17 'fun clearDeviceOwnerApp(p0: String!): Unit' is deprecated. Deprecated in Java.
-w: file:///Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/src/main/java/moe/kiwi/thinkos/ui/ClockView.kt:328:48 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file://<repo>/android/app/src/debug/java/moe/kiwi/thinkos/DebugReceiver.kt:61:17 'fun clearDeviceOwnerApp(p0: String!): Unit' is deprecated. Deprecated in Java.
+w: file://<repo>/android/app/src/main/java/moe/kiwi/thinkos/ui/ClockView.kt:328:48 'field scaledDensity: Float' is deprecated. Deprecated in Java.
 
 > Task :app:compileDebugJavaWithJavac
 > Task :app:dexBuilderDebug

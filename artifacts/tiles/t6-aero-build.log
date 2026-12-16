@@ -114,7 +114,7 @@ android/app/src/main/assets/plugins/settings  digest=3f52c598b1a4dc5ff6cbdb5c239
 > Task :app:lintAnalyzeDebug
 
 > Task :app:lintReportDebug
-Wrote HTML report to file:///Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/build/reports/lint-results-debug.html
+Wrote HTML report to file://<repo>/android/app/build/reports/lint-results-debug.html
 
 > Task :app:lintDebug
 

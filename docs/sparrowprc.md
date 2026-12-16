@@ -41,7 +41,7 @@ python3 tools/provision.py verify --target sparrowprc --serial 4587c06d
 
 这台机器的原厂 `/system/xbin/su 0 id` 已能取得 root。Magisk 27.0 管理器已安装；当前 boot 仍为原厂备份，尚无 Magisk 守护进程。**本节只针对标识和下列摘要均匹配的这台机器。** 机型间不能混用 boot、GPT、vendor 或 userdata。
 
-本机材料位于仓库外的 `/Volumes/macdata/Workspace/ThinkOS/ThinkSmartView/`。原始整分区备份的 52 项校验已通过。以下 SHA-256 用于再次核对。
+本机材料位于仓库外的私有目录 `ThinkSmartView/`。原始整分区备份的 52 项校验已通过。以下 SHA-256 用于再次核对。
 
 | 材料 | SHA-256 |
 | --- | --- |

@@ -1,24 +1,24 @@
-/Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/src/main/cpp/lua/loslib.c:174:3: warning: 'tmpnam' is deprecated: tmpnam is unsafe, use mkstemp or tmpfile instead [-Wdeprecated-declarations]
+<repo>/android/app/src/main/cpp/lua/loslib.c:174:3: warning: 'tmpnam' is deprecated: tmpnam is unsafe, use mkstemp or tmpfile instead [-Wdeprecated-declarations]
   lua_tmpnam(buff, err);
   ^
-/Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/src/main/cpp/lua/loslib.c:124:33: note: expanded from macro 'lua_tmpnam'
+<repo>/android/app/src/main/cpp/lua/loslib.c:124:33: note: expanded from macro 'lua_tmpnam'
 #define lua_tmpnam(b,e)         { e = (tmpnam(b) == NULL); }
                                        ^
-/opt/homebrew/share/android-commandlinetools/ndk/26.3.11579264/toolchains/llvm/prebuilt/darwin-x86_64/bin/../sysroot/usr/include/stdio.h:159:5: note: 'tmpnam' has been explicitly marked deprecated here
+<android-sdk>/ndk/26.3.11579264/toolchains/llvm/prebuilt/darwin-x86_64/bin/../sysroot/usr/include/stdio.h:159:5: note: 'tmpnam' has been explicitly marked deprecated here
     __warnattr("tmpnam is unsafe, use mkstemp or tmpfile instead");
     ^
-/opt/homebrew/share/android-commandlinetools/ndk/26.3.11579264/toolchains/llvm/prebuilt/darwin-x86_64/bin/../sysroot/usr/include/sys/cdefs.h:143:40: note: expanded from macro '__warnattr'
+<android-sdk>/ndk/26.3.11579264/toolchains/llvm/prebuilt/darwin-x86_64/bin/../sysroot/usr/include/sys/cdefs.h:143:40: note: expanded from macro '__warnattr'
 #define __warnattr(msg) __attribute__((deprecated(msg)))
                                        ^
 1 warning generated.
 /tmp/thinkos-weather-native.PNn86N/weather-test: 1 file pushed, 0 skipped. 2673.7 MB/s (619112 bytes in 0.000s)
-/Users/takuenn/Workspace/mobileApp/ThinkOS/tools/tests/weather_test.lua: 1 file pushed, 0 skipped. 269.5 MB/s (10419 bytes in 0.000s)
-/Users/takuenn/Workspace/mobileApp/ThinkOS/plugins/weather/main.lua: 1 file pushed, 0 skipped. 307.1 MB/s (10330 bytes in 0.000s)
-/Users/takuenn/Workspace/mobileApp/ThinkOS/plugins/weather/forecast.lua: 1 file pushed, 0 skipped. 127.3 MB/s (4326 bytes in 0.000s)
-/Users/takuenn/Workspace/mobileApp/ThinkOS/plugins/weather/codes.lua: 1 file pushed, 0 skipped. 40.7 MB/s (1082 bytes in 0.000s)
-/Users/takuenn/Workspace/mobileApp/ThinkOS/tools/tests/fixtures/weather/forecast.json: 1 file pushed, 0 skipped. 164.4 MB/s (6753 bytes in 0.000s)
-/Users/takuenn/Workspace/mobileApp/ThinkOS/plugins/weather/manifest.json: 1 file pushed, 0 skipped. 75.6 MB/s (2960 bytes in 0.000s)
-/Users/takuenn/Workspace/mobileApp/ThinkOS/plugins/weather/i18n/en.json: 1 file pushed, 0 skipped. 60.4 MB/s (1981 bytes in 0.000s)
+<repo>/tools/tests/weather_test.lua: 1 file pushed, 0 skipped. 269.5 MB/s (10419 bytes in 0.000s)
+<repo>/plugins/weather/main.lua: 1 file pushed, 0 skipped. 307.1 MB/s (10330 bytes in 0.000s)
+<repo>/plugins/weather/forecast.lua: 1 file pushed, 0 skipped. 127.3 MB/s (4326 bytes in 0.000s)
+<repo>/plugins/weather/codes.lua: 1 file pushed, 0 skipped. 40.7 MB/s (1082 bytes in 0.000s)
+<repo>/tools/tests/fixtures/weather/forecast.json: 1 file pushed, 0 skipped. 164.4 MB/s (6753 bytes in 0.000s)
+<repo>/plugins/weather/manifest.json: 1 file pushed, 0 skipped. 75.6 MB/s (2960 bytes in 0.000s)
+<repo>/plugins/weather/i18n/en.json: 1 file pushed, 0 skipped. 60.4 MB/s (1981 bytes in 0.000s)
 8 files pushed, 0 skipped. 19.3 MB/s (656963 bytes in 0.032s)
 PASS weather start publishes immediately; network deferred; bounded full forecast (4.963 ms, 182480 bytes retained, 202084 bytes peak)
 PASS weather unit, language and minute changes only render; relevance remains stable (7.124 ms, 235932 bytes retained, 239413 bytes peak)

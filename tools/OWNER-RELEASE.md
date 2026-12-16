@@ -4,14 +4,14 @@
 
 ## 生成并备份钥匙
 
-使用 JDK 17 的 `keytool`、OpenSSL 与 Python 3。三个私有目录必须位于仓库之外，尚不存在，父目录已存在；路径的任一级不能是符号链接。使用所有者控制的离线介质，两个备份目的地应在不同介质上。工具不能判断两个卷是否实际上属于同一块硬盘。
+使用 JDK 17 的 `keytool`、OpenSSL 与 Python 3。三个私有目录必须位于仓库之外，尚不存在，父目录已存在；路径的任一级不能是符号链接。使用所有者控制的离线介质，两个备份目的地应在不同介质上。工具不能判断两个卷是否实际上属于同一块硬盘。下文命令里的 `$KEYS`、`$COLD_A`、`$COLD_B`、`$RELEASE` 是所有者自己的密钥卷、两个冷备份卷和发布输出卷的挂载点，先在终端里设好。
 
 ```sh
 tools/gen_keys.sh \
-  --private-dir /Volumes/ThinkOSKeys/thinkos-private \
-  --backup-dir /Volumes/ThinkOSColdA/thinkos-private \
-  --backup-dir /Volumes/ThinkOSColdB/thinkos-private \
-  --public-dir /Volumes/ThinkOSKeys/thinkos-public
+  --private-dir "$KEYS/thinkos-private" \
+  --backup-dir "$COLD_A/thinkos-private" \
+  --backup-dir "$COLD_B/thinkos-private" \
+  --public-dir "$KEYS/thinkos-public"
 ```
 
 终端隐藏输入口令两次，至少 12 字符。APK 密钥存于加密的 `apk-signing.p12`；通道、系统、仓库各生成互相独立的 active 和 backup P-256，加密为 PKCS8。私有目录权限 0700、文件 0600。两个离线备份逐字节核对后才报告成功。生成中途失败会保留已创建的目录供人工检查，拒绝覆盖或合并，不能直接在原路径重试。
@@ -27,7 +27,7 @@ tools/gen_keys.sh \
 
 所有者审阅全部公开文件后，手动把 `keys.json` 和 `system-keys.json` 原字节分别放到 `android/app/src/main/assets/update/keys.json`、`android/app/src/main/assets/update/system-keys.json`，然后审阅并提交。只复制这两个**公钥** JSON，不把 private 目录、口令、keystore 或加密私钥放进 APK。发布工具不会替你创建或修复这两个资产，缺失时停止；不要用 JSON 重排/格式转换替代原文件复制。
 
-`system/build-updater.sh --keys-header /Volumes/ThinkOSKeys/thinkos-public/updater_keys.h` 只把公钥编入更新器；缺少正式公钥的开发构建不能验证模块，不使用占位测试钥匙充作正式根。APK 的模块验证器仅从 `assets/update/system-keys.json` 读取系统根，不回退到通道、仓库、debug 资产或下载文件。
+`system/build-updater.sh --keys-header "$KEYS/thinkos-public/updater_keys.h"` 只把公钥编入更新器；缺少正式公钥的开发构建不能验证模块，不使用占位测试钥匙充作正式根。APK 的模块验证器仅从 `assets/update/system-keys.json` 读取系统根，不回退到通道、仓库、debug 资产或下载文件。
 
 本地 `prepare` 在读取任何私钥、构建或签名前，核对这两份源码资产与所有者 public 文件**逐字节相同**，并检查系统 header 的 active/backup X||Y 顺序、数量和完整字节。通道、仓库、系统六把公钥及六个 ID 必须全部不同。系统 JSON 只接受平铺格式；缺失、重复字段、重复角色、错根、符号链接、超限输入都拒绝，不自动修复。`src/debug`、`src/release` 如有同名覆盖资产，也必须逐字节一致。构建后重新核对 debug/release 两个 APK 实际 ZIP 中的同两份资产，不接受缺失、重复条目或其他根代替。每次模块构建、签名前再次检查公开材料没变，通道签名前还会核对最终 APK 的根；`release-preparation.json` 保存三个公开文件摘要供审核。它仍是本地准备，绝不自动发布。
 
@@ -50,9 +50,9 @@ tools/gen_keys.sh \
 
 ```sh
 tools/release.sh prepare \
-  --private-dir /Volumes/ThinkOSKeys/thinkos-private \
-  --public-dir /Volumes/ThinkOSKeys/thinkos-public \
-  --output /Volumes/ThinkOSRelease/thinkos-0.2.0-beta \
+  --private-dir "$KEYS/thinkos-private" \
+  --public-dir "$KEYS/thinkos-public" \
+  --output "$RELEASE/thinkos-0.2.0-beta" \
   --bootstrap-code 1006 --channel beta --seq 1 \
   --url-base https://github.com/OWNER/ThinkOS/releases/download/v0.2.0 \
   --source-url https://github.com/OWNER/ThinkOS/tree/v0.2.0 \

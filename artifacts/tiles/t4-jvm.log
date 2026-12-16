@@ -36,7 +36,7 @@ WARNING: [CXX5202] This app only has 32-bit [armeabi-v7a] native libraries. Begi
 > Task :app:processDebugJavaRes UP-TO-DATE
 
 > Task :app:compileDebugUnitTestKotlin
-w: file:///Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/src/test/java/moe/kiwi/thinkos/settings/SystemSettingsVisibilityTest.kt:14:26 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'File?'.
+w: file://<repo>/android/app/src/test/java/moe/kiwi/thinkos/settings/SystemSettingsVisibilityTest.kt:14:26 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'File?'.
 
 > Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
 > Task :app:processDebugUnitTestJavaRes UP-TO-DATE

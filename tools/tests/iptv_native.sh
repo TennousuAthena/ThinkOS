@@ -21,7 +21,8 @@ if [ "${1:-}" = "--device" ]; then
         case "$source" in */lua.c|*/luac.c) ;; *) lua_sources+=("$source");; esac
     done
     serial="${ANDROID_SERIAL:-HUA0BWUT}"
-    ndk="${ANDROID_NDK_HOME:-/opt/homebrew/share/android-commandlinetools/ndk/26.3.11579264}"
+    sdk="${ANDROID_HOME:-$(sed -n 's/^sdk\.dir=//p' "$repo_root/android/local.properties" 2>/dev/null || true)}"
+    ndk="${ANDROID_NDK_HOME:-$sdk/ndk/26.3.11579264}"
     compiler="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/armv7a-linux-androideabi27-clang"
     remote="/data/local/tmp/thinkos-iptv-native-$$"
     "$compiler" -O2 -I"$cpp/lua" "$repo_root/android/app/src/testNative/plugin_test.c" "${lua_sources[@]}" "$cpp/json/yyjson.c" -lm -o "$test_dir/plugin-test"

@@ -36,7 +36,7 @@
 ```bash
 cd ~/ThinkSmartView && shasum -a 256 CD-18781Y.200628.084.zip lineage-15.1-*.zip lineage-15.1-*-recovery.img \
   magisk_patched.img Magisk-v27.0.apk timesync-v1.0.zip busybox-ndk.zip vector.zip
-which adb edl fastboot       # 期望：/opt/homebrew/bin/adb, ~/.local/bin/edl, /opt/homebrew/bin/fastboot
+which adb edl fastboot       # 期望：三个命令都能找到
 ```
 
 > 不要用 `LSPosed-*.zip` / `lsposed_new.zip`：已被 Vector 取代。

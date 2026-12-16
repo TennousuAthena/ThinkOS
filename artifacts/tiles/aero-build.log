@@ -47,8 +47,8 @@ WARNING: [CXX5202] This app only has 32-bit [armeabi-v7a] native libraries. Begi
 > Task :app:processDebugResources
 
 > Task :app:compileDebugKotlin FAILED
-e: file:///Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/src/main/java/moe/kiwi/thinkos/ui/AeroHomeView.kt:122:56 Argument type mismatch: actual type is 'String!', but 'ZoneClock' was expected.
-e: file:///Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/src/main/java/moe/kiwi/thinkos/ui/AeroHomeView.kt:122:128 Argument type mismatch: actual type is 'String!', but 'ZoneClock' was expected.
+e: file://<repo>/android/app/src/main/java/moe/kiwi/thinkos/ui/AeroHomeView.kt:122:56 Argument type mismatch: actual type is 'String!', but 'ZoneClock' was expected.
+e: file://<repo>/android/app/src/main/java/moe/kiwi/thinkos/ui/AeroHomeView.kt:122:128 Argument type mismatch: actual type is 'String!', but 'ZoneClock' was expected.
 
 FAILURE: Build failed with an exception.
 

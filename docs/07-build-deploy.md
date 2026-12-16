@@ -12,15 +12,15 @@
 | Gradle | 8.x，用 wrapper |
 | AGP / Kotlin | 选择与 JDK 17/21 匹配的稳定版本，首次搭建时确定并写回本表 |
 
-> 2026-10-29 实现时发现完整 SDK 实际位于 `/opt/homebrew/share/android-commandlinetools`：已具备 platform 35、build-tools 35.0.0、NDK 26.3.11579264。复用本地 Gradle 8.13 / AGP 8.10.1 / Kotlin 2.2.0 / Corretto JDK 17 / Homebrew CMake 4.4.5，无需补装 SDK。
+> 2026-10-29 实现时本机 SDK 已具备 platform 35、build-tools 35.0.0、NDK 26.3.11579264。复用本地 Gradle 8.13 / AGP 8.10.1 / Kotlin 2.2.0 / Corretto JDK 17 / Homebrew CMake 4.4.5，无需补装 SDK。
 >
 > 固定 `compileSdk=35`、`minSdk=targetSdk=27`。`libtos.so` 包含自编译 Lua 5.4.9、JNI 桥与 yyjson 0.12.0；Kotlin 和 coroutines 为 JVM 依赖。全部 C 源码已存入仓库，构建不在线拉取。
 
 `local.properties` 指向本机 SDK：
 
 ```properties
-sdk.dir=/opt/homebrew/share/android-commandlinetools
-cmake.dir=/opt/homebrew/opt/cmake
+sdk.dir=/path/to/android-sdk
+cmake.dir=/path/to/cmake
 ```
 
 ## 2. 构建

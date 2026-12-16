@@ -106,7 +106,7 @@ WARNING: [CXX5202] This app only has 32-bit [armeabi-v7a] native libraries. Begi
 > Task :app:lintAnalyzeDebug
 
 > Task :app:lintReportDebug
-Wrote HTML report to file:///Users/takuenn/Workspace/mobileApp/ThinkOS/android/app/build/reports/lint-results-debug.html
+Wrote HTML report to file://<repo>/android/app/build/reports/lint-results-debug.html
 
 > Task :app:lintDebug
 

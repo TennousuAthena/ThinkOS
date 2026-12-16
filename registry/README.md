@@ -81,11 +81,13 @@ python3 tools/registry.py build \
 
 ## 所有者主机签名与发布
 
+下文命令里的 `$KEYS` 是所有者密钥卷的挂载点。
+
 ```sh
 python3 tools/registry.py sign \
   --directory /absolute/path/new-dist \
   --keys /absolute/path/public/keys.json \
-  --private-key /Volumes/ThinkOSKeys/thinkos-private/registry-active.key.pem
+  --private-key "$KEYS/thinkos-private/registry-active.key.pem"
 ```
 
 首次以外增加 `--previous /absolute/path/old-dist`。签名会重新核对内容寻址、真实 manifest/API/权限/应用声明、原始角色限制及 Lua 5.4 语法，不相信 CI 的成功标记。私钥必须位于仓库外、由所有者持有且权限私密，采用加密 PKCS8；口令只走终端隐藏输入或 `--password-fd`，不进参数、仓库或日志。签名为原始文件字节的 SHA256withECDSA，ASN.1 DER，输出 `index.json.sig` 和 `tag-ledger.json.sig`，并用公开仓库钥匙验回。`registry.py sign` 仍只做本地签名，`published=false`；DEC-12 的签名并发布使用下面的 owner 命令。
@@ -97,7 +99,7 @@ python3 tools/registry_owner.py publish \
   --directory /absolute/path/reviewed-unsigned \
   --repository ORG/thinkos-registry \
   --keys /absolute/path/public/keys.json \
-  --private-key /Volumes/ThinkOSKeys/thinkos-private/registry-active.key.pem \
+  --private-key "$KEYS/thinkos-private/registry-active.key.pem" \
   --expected-dist FULL_40_CHARACTER_DIST_COMMIT
 ```
 
@@ -108,7 +110,7 @@ python3 tools/registry_owner.py publish \
   --directory /absolute/path/reviewed-unsigned \
   --repository ORG/thinkos-registry \
   --keys /absolute/path/public/keys.json \
-  --private-key /Volumes/ThinkOSKeys/thinkos-private/registry-active.key.pem \
+  --private-key "$KEYS/thinkos-private/registry-active.key.pem" \
   --expected-dist FULL_40_CHARACTER_DIST_COMMIT \
   --reviewed-sha256 FULL_INPUT_SHA256_FROM_REVIEWED_PLAN \
   --execute

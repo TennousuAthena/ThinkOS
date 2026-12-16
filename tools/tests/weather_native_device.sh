@@ -3,7 +3,8 @@
 set -euo pipefail
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 serial="${ANDROID_SERIAL:-HUA0BWUT}"
-ndk="${ANDROID_NDK_HOME:-/opt/homebrew/share/android-commandlinetools/ndk/26.3.11579264}"
+sdk="${ANDROID_HOME:-$(sed -n 's/^sdk\.dir=//p' "$repo_root/android/local.properties" 2>/dev/null || true)}"
+ndk="${ANDROID_NDK_HOME:-$sdk/ndk/26.3.11579264}"
 compiler="$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/armv7a-linux-androideabi27-clang"
 test_dir="$(mktemp -d /tmp/thinkos-weather-native.XXXXXX)"
 remote="/data/local/tmp/thinkos-weather-native-$$"
