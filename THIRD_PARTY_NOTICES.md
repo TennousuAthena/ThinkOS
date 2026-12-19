@@ -47,6 +47,12 @@ ThinkOS 伙伴网页入口内置 Noto Sans SC 的字体子集，覆盖该页面�
 
 Radio Browser 是可关闭、默认关闭的在线电台目录，台名、标签与流地址仅在用户启用后获取，不随 APK 预置；刷新缓存和收藏只保存在设备。2026-11-04 重读[官方 API 入口](https://api.radio-browser.info/)及[服务文档](https://de1.api.radio-browser.info/)，前者允许自由/非自由软件调用和镜像数据，后者说明无可用性保证、要求描述性 User-Agent 和播放点击上报。[官方首页](https://www.radio-browser.info/)的[原始首页模块](https://www.radio-browser.info/chunk-XJBKC73J.js)明确将目录数据标为 public domain，并将维护者对汇集站名、标签、流与主页链接、语言和地区资料拥有的权利交付公共领域；[新增站点页](https://www.radio-browser.info/add)的[原始模块](https://www.radio-browser.info/chunk-FFUJJMXR.js)也声明提交资料进入公共领域，流媒体、favicon 和电台主页内容仍归各电台。原始响应摘要与定位见`artifacts/app/APP-9/0.1.10/radio-browser-license.json`。ThinkOS 的点击上报默认关闭，单独启用后会向目录提供方发送所选电台请求，提供方可见来源 IP；正式默认值仍由 OWN-15 决定。服务端 [README](https://gitlab.com/radiobrowser/radiobrowser-api-rust/-/raw/master/README.md)和 [LICENSE](https://gitlab.com/radiobrowser/radiobrowser-api-rust/-/raw/master/LICENSE)已读，代码为 AGPL-3.0；本项目只根据公开接口独立实现客户端，没有复制或运行其服务端代码。数据声明已核清，点击规则与默认来源仍列 OWN-12/14/15。此项是在线服务与数据声明。
 
+## 局域网传输的参考
+
+### LocalSend（协议参考，`docs/51-localsend.md`）
+
+LocalSend 的应用是 Apache-2.0（[localsend/localsend](https://github.com/localsend/localsend)）；协议文本在 [localsend/protocol](https://github.com/localsend/protocol)（v2.2），该仓库没有许可证文件。ThinkOS 只读了协议文本，**没有复制或改写 LocalSend 的任何代码**，接收这一半由我们按文本重新实现，并附自己的测试。线上格式、路径和端口属于协议，不属于代码。商标 “LocalSend” 归其权利人；界面里只把它作为协议名写出，不使用它的图标。
+
 ## 开发工具与 CI
 
 ### 独立网页模拟器（不进入 APK）

@@ -401,4 +401,18 @@
     <string name="feature_module_apk">ThinkOS %1$s (%2$s)</string>
     <string name="feature_module_apk_unchanged">الاحتفاظ بالتطبيق الحالي</string>
     <string name="feature_module_checking">جارٍ التحقق من مكوّنات النظام</string>
+    <string name="setting_localsend_enabled">LocalSend</string>
+    <string name="setting_localsend_enabled_warn">يمكن لأي شخص على هذه الشبكة طلب إرسال ملفات</string>
+    <string name="setting_localsend_port">منفذ LocalSend</string>
+    <string name="localsend_accept">قبول</string>
+    <string name="localsend_decline">رفض</string>
+    <string name="localsend_cancel">إلغاء</string>
+    <string name="localsend_received">الملفات المستلمة: %1$s</string>
+    <string name="localsend_count">الملفات: %1$s</string>
+    <string name="localsend_more">%1$s أخرى</string>
+    <string name="localsend_skipped">غير مدعوم: %1$s</string>
+    <string name="localsend_nothing">فارغ أو أكبر من 4 GB</string>
+    <string name="localsend_no_space">مساحة التخزين غير كافية</string>
+    <string name="localsend_timeout">لا رد، تم الرفض</string>
+    <string name="localsend_not_front">ThinkOS ليس في المقدمة، تم الرفض</string>
 </resources>

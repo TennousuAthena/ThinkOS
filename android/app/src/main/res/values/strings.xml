@@ -401,4 +401,18 @@
     <string name="feature_module_apk">ThinkOS %1$s (%2$s)</string>
     <string name="feature_module_apk_unchanged">Keep the current app</string>
     <string name="feature_module_checking">Checking system components</string>
+    <string name="setting_localsend_enabled">LocalSend</string>
+    <string name="setting_localsend_enabled_warn">Anyone on this network can ask to send files</string>
+    <string name="setting_localsend_port">LocalSend port</string>
+    <string name="localsend_accept">Accept</string>
+    <string name="localsend_decline">Decline</string>
+    <string name="localsend_cancel">Cancel</string>
+    <string name="localsend_received">Files received: %1$s</string>
+    <string name="localsend_count">Files: %1$s</string>
+    <string name="localsend_more">%1$s more</string>
+    <string name="localsend_skipped">Unsupported: %1$s</string>
+    <string name="localsend_nothing">Empty or larger than 4 GB</string>
+    <string name="localsend_no_space">Not enough storage</string>
+    <string name="localsend_timeout">No answer, declined</string>
+    <string name="localsend_not_front">ThinkOS is not in front, declined</string>
 </resources>

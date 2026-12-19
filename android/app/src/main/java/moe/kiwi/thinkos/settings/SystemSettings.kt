@@ -45,6 +45,8 @@ object SystemSettings {
         const val LINK_ENABLED = "link.enabled"
         const val LINK_PORT = "link.port"
         const val LINK_RESERVE = "link.storage_reserve_mb"
+        const val LOCALSEND_ENABLED = "localsend.enabled"
+        const val LOCALSEND_PORT = "localsend.port"
         const val KIOSK_LOCK = "kiosk.lock"
         const val PANEL_ENABLED = "panel.enabled"
         const val PANEL_EDGE_DP = "panel.edge_dp"
@@ -170,6 +172,8 @@ class SystemValues(private val store: SettingsStore) {
     val linkEnabled: Boolean get() = bool(SystemSettings.Keys.LINK_ENABLED)
     val linkPort: Int get() = number(SystemSettings.Keys.LINK_PORT).toInt()
     val linkReserveBytes: Long get() = number(SystemSettings.Keys.LINK_RESERVE).toLong() * 1048576L
+    val localsendEnabled: Boolean get() = bool(SystemSettings.Keys.LOCALSEND_ENABLED)
+    val localsendPort: Int get() = number(SystemSettings.Keys.LOCALSEND_PORT).toInt()
     val kioskLock: Boolean get() = bool(SystemSettings.Keys.KIOSK_LOCK)
 
     /** The control sheet that opens from the top edge, and with it the block on Android's own notification shade (ADR-035). */

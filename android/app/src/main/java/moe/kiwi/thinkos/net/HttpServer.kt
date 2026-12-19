@@ -32,7 +32,34 @@ internal class HttpRequest(
     val headers: Map<String, String>,
     val body: ByteArray,
     val remote: InetAddress,
+    /** Set instead of [body] for targets the server was told to stream (`streamBody`): the handler reads it, never more than the declared length. */
+    val stream: BodyStream? = null,
 )
+
+/**
+ * The rest of a request body, cut off at the declared Content-Length. A peer that hangs up early surfaces as an [IOException]
+ * (a short body must not look like a complete one); every read is bounded by the socket's idle timeout.
+ */
+internal class BodyStream(private val source: InputStream, length: Long) : InputStream() {
+    var remaining: Long = length
+        private set
+    override fun read(): Int {
+        if (remaining <= 0) return -1
+        val value = source.read()
+        if (value < 0) throw IOException("closed")
+        remaining--
+        return value
+    }
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (remaining <= 0) return -1
+        val count = source.read(buffer, offset, minOf(length.toLong(), remaining).toInt())
+        if (count < 0) throw IOException("closed")
+        remaining -= count
+        return count
+    }
+    override fun available(): Int = minOf(source.available().toLong(), remaining).toInt()
+}
 
 internal class HttpResponse(
     val status: Int,
@@ -63,6 +90,11 @@ internal class HttpServer(
     private val portAttempts: Int = 21,
     private val requestsPerConnection: Int = 1,
     private val bodyLimit: (String, String) -> Int = { _, _ -> MAX_BODY_BYTES },
+    /** Targets whose body is handed to the handler as a [BodyStream] instead of being read into memory. They need a Content-Length of at most [streamLimit]. */
+    private val streamBody: (String, String) -> Boolean = { _, _ -> false },
+    private val streamLimit: Long = 0,
+    /** How long a streamed body may stay silent before the connection is dropped. */
+    private val streamIdleMillis: Int = 20_000,
     private val errorResponse: (Int) -> HttpResponse = { HttpResponse(it) },
     private val serverName: String = "Linux/3.18 UPnP/1.0 ThinkOS/1",
     private val preflight: (String, String, Map<String, String>) -> HttpResponse? = { _, _, _ -> null },
@@ -159,11 +191,13 @@ internal class HttpServer(
                             log("handler failed: ${error.javaClass.simpleName}")
                             errorResponse(500)
                         }
-                        val keep = index + 1 < requestsPerConnection && !request.headers["connection"].orEmpty()
+                        val keep = request.stream == null && index + 1 < requestsPerConnection && !request.headers["connection"].orEmpty()
                             .split(',').any { it.trim().equals("close", true) }
                         try { write(socket, request, response, keep) } finally { response.onWriteFinished?.invoke() }
                         response.afterSent?.invoke()
                         response.upgrade?.let { it(socket, buffer); return@use }
+                        // A streamed body the handler left unread would make the close reset the connection over the response.
+                        if (request.stream?.remaining?.let { it > 0 } == true) { lingeringClose(socket); return@use }
                         if (!keep) return@use
                     } finally {
                         if ("transfer-encoding" !in request.headers) release(request.body)
@@ -221,7 +255,9 @@ internal class HttpServer(
         val first = lines.firstOrNull()?.split(' ') ?: throw HttpError(400)
         if (first.size != 3 || first[2] !in setOf("HTTP/1.0", "HTTP/1.1")) throw HttpError(400)
         val headers = linkedMapOf<String, String>()
-        val limit = bodyLimit(first[0].uppercase(Locale.ROOT), first[1])
+        val method = first[0].uppercase(Locale.ROOT)
+        val streaming = streamBody(method, first[1])
+        val limit: Long = if (streaming) streamLimit else bodyLimit(method, first[1]).toLong()
         for (line in lines.drop(1)) {
             val colon = line.indexOf(':')
             if (colon <= 0) throw HttpError(400)
@@ -238,12 +274,19 @@ internal class HttpServer(
             value.toLongOrNull() ?: throw HttpError(413)
         } ?: 0L
         if (length > limit) throw HttpError(413)
-        preflight(first[0].uppercase(Locale.ROOT), first[1], headers)?.let { throw RejectedRequest(it) }
+        // A streamed body must say how long it is: nothing else bounds what a peer may push at the disk.
+        if (streaming && (transfer != null || "content-length" !in headers)) throw HttpError(411)
+        preflight(method, first[1], headers)?.let { throw RejectedRequest(it) }
         if (headers["expect"]?.lowercase(Locale.ROOT) == "100-continue") {
             socket.getOutputStream().write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray()); socket.getOutputStream().flush()
         }
+        if (streaming) {
+            // The head is done: from here the handler pulls the body at the pace of the disk, and only silence is timed.
+            socket.soTimeout = streamIdleMillis
+            return HttpRequest(method, first[1], headers, ByteArray(0), socket.inetAddress, BodyStream(buffer, length))
+        }
         val body = when {
-            transfer == "chunked" -> chunked(input, limit)
+            transfer == "chunked" -> chunked(input, limit.toInt())
             else -> {
                 borrow(length.toInt()).also { bytes ->
                     try {
@@ -255,7 +298,7 @@ internal class HttpServer(
                 }
             }
         }
-        return HttpRequest(first[0].uppercase(Locale.ROOT), first[1], headers, body, socket.inetAddress)
+        return HttpRequest(method, first[1], headers, body, socket.inetAddress)
     }
 
     private fun readFully(input: InputStream, into: ByteArray) {
@@ -326,7 +369,7 @@ internal class HttpServer(
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 256 * 1024
         private const val READ_TIMEOUT_MILLIS = 5_000
-        private val REASONS = mapOf(100 to "Continue", 101 to "Switching Protocols", 200 to "OK", 204 to "No Content", 304 to "Not Modified", 400 to "Bad Request", 401 to "Unauthorized", 403 to "Forbidden", 404 to "Not Found", 405 to "Method Not Allowed", 408 to "Request Timeout", 409 to "Conflict", 423 to "Locked", 429 to "Too Many Requests", 503 to "Service Unavailable",
+        private val REASONS = mapOf(100 to "Continue", 101 to "Switching Protocols", 200 to "OK", 204 to "No Content", 304 to "Not Modified", 400 to "Bad Request", 401 to "Unauthorized", 403 to "Forbidden", 404 to "Not Found", 405 to "Method Not Allowed", 408 to "Request Timeout", 409 to "Conflict", 411 to "Length Required", 422 to "Unprocessable Entity", 423 to "Locked", 429 to "Too Many Requests", 503 to "Service Unavailable",
             412 to "Precondition Failed", 413 to "Payload Too Large", 428 to "Precondition Required", 431 to "Request Header Fields Too Large", 500 to "Internal Server Error",
             501 to "Not Implemented")
     }

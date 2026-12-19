@@ -653,6 +653,24 @@
       "unit": "MiB",
       "section": "link"
     },
+    "localsend.enabled": {
+      "type": "bool",
+      "label": "@setting.localsend.enabled",
+      "default": false,
+      "warn": "@setting.localsend.enabled.warn",
+      "level": "normal",
+      "section": "media"
+    },
+    "localsend.port": {
+      "type": "number",
+      "label": "@setting.localsend.port",
+      "default": 53317,
+      "min": 1024,
+      "max": 65535,
+      "step": 1,
+      "level": "advanced",
+      "section": "media"
+    },
     "location.mode": {
       "type": "choice",
       "label": "@setting.location.mode",

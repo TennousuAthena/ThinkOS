@@ -397,6 +397,14 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         return true
     }
 
+    private var localSendDialog: moe.kiwi.thinkos.localsend.LocalSendDialog? = null
+    override fun onLocalSendPrompt(): Boolean {
+        if (sleeping || isFinishing || isDestroyed || !hasWindowFocus() || !KioskState.ownsForegroundTask(taskId)) return false
+        localSendDialog?.dismiss()
+        localSendDialog = moe.kiwi.thinkos.localsend.LocalSendDialog(this, host.localsend, Palette.forTheme(host.store.current.theme)).also { it.show() }
+        return true
+    }
+
     override fun onLinkIdentify(name: String) {
         if (!isFinishing && !isDestroyed && hasWindowFocus()) android.widget.Toast.makeText(this, name, android.widget.Toast.LENGTH_LONG).show()
     }
@@ -426,8 +434,12 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         return result
     }
 
-    override fun onLinkAlert(title: String, body: String, ambient: Boolean) {
-        if (sleeping || isFinishing || isDestroyed || !hasWindowFocus() || !KioskState.ownsForegroundTask(taskId)) return
+    override fun onLinkAlert(title: String, body: String, ambient: Boolean) { banner(title, body, ambient) }
+
+    override fun onLocalSendNotice(title: String, body: String): Boolean = banner(title, body, false)
+
+    private fun banner(title: String, body: String, ambient: Boolean): Boolean {
+        if (sleeping || isFinishing || isDestroyed || !hasWindowFocus() || !KioskState.ownsForegroundTask(taskId)) return false
         val container = findViewById<android.widget.FrameLayout>(android.R.id.content)
         val banner = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
@@ -440,6 +452,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         })
         container.addView(banner, android.widget.FrameLayout.LayoutParams(-1, -2, if (ambient) android.view.Gravity.CENTER else android.view.Gravity.TOP))
         banner.postDelayed({ container.removeView(banner) }, 4000)
+        return true
     }
 
     override fun onUpdates(): Boolean {

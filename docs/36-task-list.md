@@ -2401,6 +2401,35 @@ worktree 的环境（2026-11-25，架构会话）：git 忽略的本地文件从
 
 人工待办：手机（iOS、Android）上的发现、配对、照片处理与后台传输；Windows 电脑上的发现和连接；浏览器第一次信任设备证书的流程；第二台设备（SPARROWPRC）上的验收；拔电实验；Apple 开发者账号与分发方式（`49` D10）。
 
+## 11I. LS：LocalSend 接收（ADR-051，提议）
+
+所有者 2026-12-16：设备里提供与 LocalSend 兼容的互传，不用装 LocalSend。设计在 `docs/51-localsend.md`，代码在分支 `localsend/p0`（从 `link/p0-probes` 的 `6a1a6ed8` 分出，**依赖 Link 分支先合入**：复用它的身份、媒体库和 `HttpServer`）。只做接收。
+
+**LS-1 协议核心与落盘（主机）**
+
+- [x] 请求、公告、查询串的严格解析与上限，畸形输入测试（`LocalSendModelsTest`）
+- [x] 会话、令牌、冷却、超时、取消（`LocalSendSessionsTest`）
+- [x] 名字清理、选库、重名（`LocalSendNamesTest`）；流式写入、哈希、文件头、原子改名、取消、空间保留（`LocalSendLandingTest`）
+- [x] `HttpServer` 流式请求体：必须带长度、上限、早拒绝、断线不当成短文件、静默超时（`HttpServerStreamTest`）
+- [x] 变异检查：去掉地址核对、哈希核对、必须带长度，各有测试变红，已还原
+- [x] 设置项 `localsend.enabled`、`localsend.port`；11 种语言文案；`PluginSchema.kt` 重新生成；ADR-044 界面克制测试通过
+- [x] 任何文件都收：媒体进各自的库，其余进 `Download`；自动拒绝时屏幕写明原因、日志留一行、不进冷却（所有者手测“发图发文件都被拒绝”的根因：第一版静默拒绝非媒体文件，2026-12-16）；正式包上 64 项真机通过
+- [x] 确认窗改成整屏原生窗口（文件列表、倒计时条、大百分比、真实触摸才能接收），文件大小统一 KB/MB（`LocalSendSize`，8 项单元测试）；正式包上 55 项真机通过
+
+**LS-2 设备端到端（`51` §8、§10）**
+
+- [x] 独立夹具包 `moe.kiwi.thinkos.lstest` 装到 HUA0BWUT，正式 ThinkOS 未动（设备是锁定任务模式、0.2.1 高于本树的 0.1.47、旧夹具不能覆盖）
+- [x] `python3 -I tools/tests/localsend_device.py --discovery` 连跑两轮，各 49 项通过（点按确认框、路径穿越、错误令牌、长度、哈希、20 MB 流式、发送者取消、屏幕取消、关闭后端口关闭）
+- [x] 多播发现：设备启动公告、对公告先 `register` 再多播回复（设备上 root `tcpdump` 旁听）
+- [ ] 手机上的真实 LocalSend（安卓和 iPhone 各一次）：在列表里看到设备名；发一张 JPEG、一首 FLAC；记下 `51` §9 里各项的结果（所有者）
+- [x] 装到正式包上：一次性合并树（main 合进 Link 分支，未提交）+ 本分支，所有者签名，覆盖安装 0.2.1；正式包上 `--installed` 48 项通过（`51` §8）。Link 分支自己跟上 main、提交，仍待所有者和 Link 开发会话
+- [ ] 待机 10 分钟 janky < 5%（先告知所有者），传输期间钟面不卡（`clock_accuracy_device.py`，先告知）；峰值内存。夹具下不算
+- [x] 锁定任务下的确认框（正式包，截图 `artifacts/localsend/LS-3/screens/`）
+- [ ] 睡眠模式里不回应；关掉设置后多播锁释放
+
+结果（LS-1）：2026-12-16，通过，`artifacts/localsend/LS-1/`。
+结果（LS-2，夹具）：2026-12-16，49 项通过 0 失败，`artifacts/localsend/LS-2/`；真实客户端、正式包、性能未做。
+
 ## 12. PUB：公开发布（所有者决定时机）
 
 | # | 内容 | 谁 |

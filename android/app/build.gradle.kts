@@ -81,7 +81,12 @@ android {
         create("regFixture") {
             initWith(getByName("debug"))
             isDebuggable = true
-            applicationIdSuffix = ".regfixture"
+            // `-PfixtureIdSuffix=.name` installs a second, independent copy next to an existing fixture (LocalSend device test);
+            // the default stays the REG-2b id.
+            applicationIdSuffix = providers.gradleProperty("fixtureIdSuffix").orElse(".regfixture").get()
+                .also { require(Regex("\\.[a-z][a-z0-9]{2,19}").matches(it)) { "fixtureIdSuffix must look like .name" } }
+            // The label in the apps grid; `-PfixtureLabel=...` tells a second copy from the REG-2b one.
+            manifestPlaceholders["fixtureLabel"] = providers.gradleProperty("fixtureLabel").orElse("ThinkOS REG 验收").get()
             matchingFallbacks += listOf("debug")
         }
         release {

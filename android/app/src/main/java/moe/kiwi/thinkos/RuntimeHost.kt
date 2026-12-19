@@ -83,7 +83,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     val storagePermission = StoragePermission(context, ::requestStoragePermission)
     /** The brightness, volume and Wi-Fi the control sheet changes (ADR-035); `device` events reach the plugin that holds `system.device`. */
     val device = moe.kiwi.thinkos.device.DeviceControl(context, { levels },
-        onChange = { plugins.event(null, "device") }, onNetworkChange = { cast.reconfigure(); returnToSetupWhenOnline() },
+        onChange = { plugins.event(null, "device") }, onNetworkChange = { cast.reconfigure(); localsendIfEnabled(); returnToSetupWhenOnline() },
         mode = { store.current.mode.name.lowercase(java.util.Locale.ROOT) },
         manualMode = { value -> sensors.setMode(moe.kiwi.thinkos.core.Mode.valueOf(value.uppercase(java.util.Locale.ROOT))) })
     val plugins: PluginRuntime = PluginRuntime(context, this, settings, media, storagePermission, device, castStatus = { cast.status() })
@@ -126,6 +126,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
             device.onModeChanged()
             media.onModeChanged()
             cast.onModeChanged()
+            localsendIfEnabled()
             notifyObservers<DisplayObserver> { it.onDisplayMode(store.current.mode) }
         }
         plugins.event(null, event, args)
@@ -199,9 +200,24 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     }
     internal val link get() = linkRuntime.value
 
+    /** LocalSend (docs/51): phones that run LocalSend can send media to this device. Built only once it has been switched on. */
+    private val localsendRuntime = lazy {
+        moe.kiwi.thinkos.localsend.LocalSendHost(context, system, { store.current.mode == moe.kiwi.thinkos.core.Mode.SLEEP },
+            { root -> plugins.event(null, "library", JSONArray().put(root)) },
+            { observerHandles<NavigationObserver> { it.onLocalSendPrompt() } },
+            { title, body -> observerHandles<NavigationObserver> { it.onLocalSendNotice(title, body) } })
+    }
+    internal val localsend get() = localsendRuntime.value
+
+    /** Applies LocalSend after a change that matters to it (settings, network, mode). Nothing happens before the first frame or while it was never on. */
+    private fun localsendIfEnabled() {
+        if (linkFrameReady && (system.localsendEnabled || localsendRuntime.isInitialized())) localsend.reconfigure()
+    }
+
     fun linkAfterFirstFrame() {
         linkFrameReady = true
         if (system.linkEnabled) link.reconfigure()
+        localsendIfEnabled()
     }
 
     override fun layoutConfigured() = deck.configured
@@ -300,6 +316,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
                 }) mainHandler.post { sensors.refreshBrightness() }
             if (scope == SettingsStore.SYSTEM && keys.any { it == SystemSettings.Keys.TILES_LIVE || it == SystemSettings.Keys.TILES_INTERVAL || it == SystemSettings.Keys.TILES_BACKGROUND }) mainHandler.post { notifyObservers<RendererObserver> { it.onRenderSettingsChanged() } }
             if (scope == SettingsStore.SYSTEM && keys.any { it.startsWith("cast.") }) cast.reconfigure()
+            if (scope == SettingsStore.SYSTEM && keys.any { it.startsWith("localsend.") || it == SystemSettings.Keys.CAST_NAME }) localsendIfEnabled()
             if (linkFrameReady && scope == SettingsStore.SYSTEM && keys.any { it.startsWith("link.") || it == SystemSettings.Keys.CAST_NAME } &&
                 (system.linkEnabled || linkRuntime.isInitialized())) link.reconfigure()
             if (scope == SettingsStore.SYSTEM && SystemSettings.Keys.CLOCK_MOTION in keys) MotionPrefs.clock = system.clockMotion

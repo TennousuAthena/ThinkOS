@@ -398,5 +398,19 @@
   "feature_module_changed": "اپ ڈیٹ کا مواد بدل گیا ہے",
   "feature_module_apk": "ThinkOS %1$s (%2$s)",
   "feature_module_apk_unchanged": "موجودہ ایپ برقرار رکھیں",
-  "feature_module_checking": "سسٹم کے اجزا کی جانچ جاری ہے"
+  "feature_module_checking": "سسٹم کے اجزا کی جانچ جاری ہے",
+  "setting_localsend_enabled": "LocalSend",
+  "setting_localsend_enabled_warn": "اس نیٹ ورک پر کوئی بھی فائلیں بھیجنے کی درخواست کر سکتا ہے",
+  "setting_localsend_port": "LocalSend پورٹ",
+  "localsend_accept": "قبول کریں",
+  "localsend_decline": "مسترد کریں",
+  "localsend_cancel": "منسوخ کریں",
+  "localsend_received": "موصول فائلیں: {1}",
+  "localsend_count": "فائلیں: {1}",
+  "localsend_more": "{1} مزید",
+  "localsend_skipped": "غیر معاون: {1}",
+  "localsend_nothing": "خالی یا 4 GB سے بڑی",
+  "localsend_no_space": "اسٹوریج ناکافی ہے",
+  "localsend_timeout": "جواب نہیں ملا، مسترد",
+  "localsend_not_front": "ThinkOS سامنے نہیں ہے، مسترد"
 }

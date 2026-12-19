@@ -1,9 +1,6 @@
 package moe.kiwi.thinkos.link
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Environment
 import android.os.Process
 import moe.kiwi.thinkos.net.HttpRequest
 import moe.kiwi.thinkos.net.HttpResponse
@@ -23,12 +20,7 @@ internal class LinkFilesApi(app: Context, private val reserve: () -> Long, priva
     }, "ThinkOS-Link-Media") }
     private val directory = File(app.noBackupFilesDir, "link")
     private val externalDirectory = app.getExternalFilesDir(null)
-    private val paths = LinkMediaPaths({ id -> when (id) {
-        "pictures" -> app.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: throw LinkFault(503, "unavailable")
-        "music" -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-        "movies" -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-        else -> throw LinkFault(404, "not_found")
-    } }, { it == "pictures" || app.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED })
+    private val paths = linkMediaPaths(app)
     private val pendingTransfers = mutableMapOf<String, LinkTransferEvent>()
     private val library: LinkLibrary = LinkLibrary(paths, directory) { updates.changed(it) }
     private val updates = LinkLibraryUpdates({ delay, task -> io.schedule({ runNetworkTask("library update", ::linkLog, task) }, delay, TimeUnit.MILLISECONDS) },

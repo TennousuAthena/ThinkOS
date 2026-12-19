@@ -398,5 +398,19 @@
   "feature_module_changed": "El contenido de la actualización ha cambiado",
   "feature_module_apk": "ThinkOS %1$s (%2$s)",
   "feature_module_apk_unchanged": "Conservar la aplicación actual",
-  "feature_module_checking": "Comprobando componentes del sistema"
+  "feature_module_checking": "Comprobando componentes del sistema",
+  "setting_localsend_enabled": "LocalSend",
+  "setting_localsend_enabled_warn": "Cualquiera en esta red puede pedir enviar archivos",
+  "setting_localsend_port": "Puerto de LocalSend",
+  "localsend_accept": "Aceptar",
+  "localsend_decline": "Rechazar",
+  "localsend_cancel": "Cancelar",
+  "localsend_received": "Archivos recibidos: {1}",
+  "localsend_count": "Archivos: {1}",
+  "localsend_more": "{1} más",
+  "localsend_skipped": "No compatibles: {1}",
+  "localsend_nothing": "Vacío o mayor de 4 GB",
+  "localsend_no_space": "Almacenamiento insuficiente",
+  "localsend_timeout": "Sin respuesta, rechazado",
+  "localsend_not_front": "ThinkOS no está en primer plano, rechazado"
 }

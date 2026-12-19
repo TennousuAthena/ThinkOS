@@ -401,4 +401,18 @@
     <string name="feature_module_apk">ThinkOS %1$s (%2$s)</string>
     <string name="feature_module_apk_unchanged">Сохранить текущее приложение</string>
     <string name="feature_module_checking">Проверка системных компонентов</string>
+    <string name="setting_localsend_enabled">LocalSend</string>
+    <string name="setting_localsend_enabled_warn">Любой в этой сети может попросить отправить файлы</string>
+    <string name="setting_localsend_port">Порт LocalSend</string>
+    <string name="localsend_accept">Принять</string>
+    <string name="localsend_decline">Отклонить</string>
+    <string name="localsend_cancel">Отмена</string>
+    <string name="localsend_received">Получено файлов: %1$s</string>
+    <string name="localsend_count">Файлов: %1$s</string>
+    <string name="localsend_more">ещё %1$s</string>
+    <string name="localsend_skipped">Не поддерживается: %1$s</string>
+    <string name="localsend_nothing">Пустой или больше 4 GB</string>
+    <string name="localsend_no_space">Недостаточно места</string>
+    <string name="localsend_timeout">Нет ответа, отклонено</string>
+    <string name="localsend_not_front">ThinkOS не на переднем плане, отклонено</string>
 </resources>

@@ -398,5 +398,19 @@
   "feature_module_changed": "Update contents changed",
   "feature_module_apk": "ThinkOS %1$s (%2$s)",
   "feature_module_apk_unchanged": "Keep the current app",
-  "feature_module_checking": "Checking system components"
+  "feature_module_checking": "Checking system components",
+  "setting_localsend_enabled": "LocalSend",
+  "setting_localsend_enabled_warn": "Anyone on this network can ask to send files",
+  "setting_localsend_port": "LocalSend port",
+  "localsend_accept": "Accept",
+  "localsend_decline": "Decline",
+  "localsend_cancel": "Cancel",
+  "localsend_received": "Files received: {1}",
+  "localsend_count": "Files: {1}",
+  "localsend_more": "{1} more",
+  "localsend_skipped": "Unsupported: {1}",
+  "localsend_nothing": "Empty or larger than 4 GB",
+  "localsend_no_space": "Not enough storage",
+  "localsend_timeout": "No answer, declined",
+  "localsend_not_front": "ThinkOS is not in front, declined"
 }
