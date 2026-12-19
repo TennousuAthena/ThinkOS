@@ -287,6 +287,8 @@
   "setting.onboarding.idle_s": "سیٹ اپ غیر فعال وقت",
   "form.region.search": "علاقہ تلاش کریں",
   "form.region.all": "تمام خطے",
+  "form.remote.set": "سیٹ ہے",
+  "form.remote.unset": "Companion میں سیٹ کریں",
   "setting.onboarding.greeting_s": "سلام کا وقفہ",
   "setting.onboarding.initialized": "سیٹ اپ شروع ہو گیا",
   "setting.plugins.auto_update": "پلگ ان خودکار اپ ڈیٹ",

@@ -82,6 +82,32 @@ class SettingsDescriberTest {
     private fun scope(id: String, vararg fields: Pair<String, String>, system: Boolean = false) =
         SettingsScope(id, id, fields.associate { (key, json) -> key to SettingField.parse(key, JSONObject(json), system) })
 
+    @Test fun aSettingOnlyTheCompanionWritesSaysWhetherItIsSetAndNeverShowsASecret() {
+        val store = SettingsStore(Memory()).also {
+            it.register(scope("probe",
+                "api_key" to """{"type":"text","label":"Key","default":"","secret":true,"remote":true}""",
+                "host" to """{"type":"text","label":"Host","default":"","remote":true}""",
+                "note" to """{"type":"text","label":"Note","default":""}"""))
+        }
+        @Suppress("UNCHECKED_CAST")
+        fun rows() = (describer(store).describe("probe", Locale.US)!!["fields"] as List<Map<String, Any?>>).associateBy { it["key"] }
+        assertEquals(true, rows().getValue("api_key")["remote"])
+        assertEquals(true, rows().getValue("host")["remote"])
+        assertFalse(rows().getValue("note").containsKey("remote"))
+        // Nothing set: the row says where to set it (the label of the system string, which the test returns as its key).
+        assertEquals("form.remote.unset", rows().getValue("api_key")["display"])
+        assertEquals("form.remote.unset", rows().getValue("host")["display"])
+        store.set("probe", "api_key", "s3cret-value-123")
+        store.set("probe", "host", "abc.qweatherapi.com")
+        val set = rows()
+        assertEquals("form.remote.set", set.getValue("api_key")["display"])
+        assertEquals("", set.getValue("api_key")["value"])
+        assertEquals(true, set.getValue("api_key")["hasValue"])
+        // A host is not a secret: it is shown as it is.
+        assertEquals("abc.qweatherapi.com", set.getValue("host")["display"])
+        assertFalse(set.toString().contains("s3cret-value-123"))
+    }
+
     @Test fun warningsOnlyAppearWhenEnabledAndPlaceholdersDoNotBecomeRowHelp() {
         val store = SettingsStore(Memory()).also {
             it.register(scope("cast",

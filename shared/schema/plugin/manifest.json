@@ -45,7 +45,8 @@
         12,
         13,
         14,
-        15
+        15,
+        16
       ]
     },
     "icon": {
@@ -394,6 +395,10 @@
           "items": {
             "type": "number"
           }
+        },
+        "remote": {
+          "type": "boolean",
+          "description": "Text only. Set from the ThinkOS companion alone: the device shows whether it is set (or the value, if it is not secret) and does not open a keyboard for it. A presentation rule like 'level', not an access control."
         }
       }
     },

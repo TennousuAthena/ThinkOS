@@ -289,6 +289,8 @@
     <string name="setting_onboarding_idle_s">Setup idle timeout</string>
     <string name="form_region_search">Search regions</string>
     <string name="form_region_all">All regions</string>
+    <string name="form_remote_set">Set</string>
+    <string name="form_remote_unset">Set in Companion</string>
     <string name="setting_onboarding_greeting_s">Greeting interval</string>
     <string name="setting_onboarding_initialized">Setup initialized</string>
     <string name="setting_plugins_auto_update">Auto-update plugins</string>

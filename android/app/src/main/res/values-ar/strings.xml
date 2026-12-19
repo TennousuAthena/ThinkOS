@@ -289,6 +289,8 @@
     <string name="setting_onboarding_idle_s">مهلة خمول الإعداد</string>
     <string name="form_region_search">البحث عن منطقة</string>
     <string name="form_region_all">كل المناطق</string>
+    <string name="form_remote_set">تم التعيين</string>
+    <string name="form_remote_unset">عيّن في Companion</string>
     <string name="setting_onboarding_greeting_s">الفاصل بين التحيات</string>
     <string name="setting_onboarding_initialized">تمت تهيئة الإعداد</string>
     <string name="setting_plugins_auto_update">تحديث الإضافات تلقائيًا</string>

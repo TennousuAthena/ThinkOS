@@ -117,7 +117,7 @@ _SYSTEM_KEY = re.compile(r'[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$')
 _CHOICE_VALUE = re.compile(r'[A-Za-z0-9_.-]{1,64}$')
 _COMMON = {'type', 'label', 'default', 'help', 'group', 'hidden', 'level', 'depends'}
 _ALLOWED = {'bool': _COMMON | {'warn'}, 'choice': _COMMON | {'choices', 'source', 'allowEmpty'},
-            'number': _COMMON | {'min', 'max', 'step', 'unit', 'format', 'zero', 'presets'}, 'text': _COMMON | {'maxLength', 'secret', 'placeholder'}, 'time': _COMMON}
+            'number': _COMMON | {'min', 'max', 'step', 'unit', 'format', 'zero', 'presets'}, 'text': _COMMON | {'maxLength', 'secret', 'placeholder', 'remote'}, 'time': _COMMON}
 SETTING_SOURCES = {'timezone', 'place', 'region'}
 
 def _number(value):
@@ -149,7 +149,7 @@ def validate_setting(key, field, system=False):
             fail(f'{name} is limited to {limit} characters')
     if 'hidden' in field and not isinstance(field['hidden'], bool):
         fail('hidden must be true or false')
-    for name in ('secret', 'allowEmpty'):
+    for name in ('secret', 'remote', 'allowEmpty'):
         if name in field and not isinstance(field[name], bool):
             fail(f'{name} must be true or false')
     if 'hidden' in field and 'level' in field:
@@ -416,6 +416,8 @@ def validate_view(view, api=None):
                     raise ValidationError(f'component {kind} requires a newer plugin API')
                 if kind == 'list' and 'image' in value.get('item', {}) and api < vocabulary['listRowImage']:
                     raise ValidationError('list thumbnails require a newer plugin API')
+                if kind == 'list' and 'range' in value.get('item', {}) and api < vocabulary['listRowRange']:
+                    raise ValidationError('list range bars require a newer plugin API')
                 for key, minimum in vocabulary['componentProperties'].items():
                     if key.removeprefix(str(kind) + '.') in value and minimum > api:
                         raise ValidationError(f'component property {key} requires a newer plugin API')

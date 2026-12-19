@@ -289,6 +289,8 @@
     <string name="setting_onboarding_idle_s">सेटअप निष्क्रिय समय</string>
     <string name="form_region_search">क्षेत्र खोजें</string>
     <string name="form_region_all">सभी क्षेत्र</string>
+    <string name="form_remote_set">सेट है</string>
+    <string name="form_remote_unset">Companion में सेट करें</string>
     <string name="setting_onboarding_greeting_s">अभिवादन अंतराल</string>
     <string name="setting_onboarding_initialized">सेटअप आरंभ किया गया</string>
     <string name="setting_plugins_auto_update">प्लगइन अपने आप अपडेट</string>

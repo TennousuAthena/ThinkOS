@@ -17,7 +17,9 @@ class GlyphsTest {
         val panel = setOf("wifi", "wifi-off", "volume", "volume-off", "brightness", "tv", "radio", "cast", "apps", "settings")
         val weather = IconView.weatherNames
         val categories = setOf("monitor", "map-pin", "house", "sliders-horizontal", "puzzle", "moon-star", "sunset", "bluetooth")
-        assertEquals(panel + weather + setOf("sun", "moon", "unknown") + categories, Glyphs.names)
+        // Readings that an icon says better than a word: the weather page's feels-like, humidity and wind.
+        val readings = setOf("thermometer", "droplet", "wind")
+        assertEquals(panel + weather + setOf("sun", "moon", "unknown") + categories + readings, Glyphs.names)
     }
 
     @Test fun formIconsUseExactlyTheRegisteredVectorVocabulary() {

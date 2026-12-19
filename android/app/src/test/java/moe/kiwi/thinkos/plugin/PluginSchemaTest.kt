@@ -50,6 +50,35 @@ class PluginSchemaTest {
         rejected { PluginSchema.validateView(JSONObject(two.toString().replace("\"title\"", "\"huge\"")), 8) }
     }
 
+    @Test fun hourStripRangeBarsAndTheirPropertiesNeedApiSixteen() {
+        val strip = JSONObject("""{"layout":"focus","slots":{"hero":{"type":"strip","items":"hours","item":{"title":"{{.time}}","icon":"{{.icon}}","value":"{{.temp}}","caption":"{{.rain}}"},"current":1}}}""")
+        PluginSchema.validateView(strip, 16)
+        for (api in 9..15) rejected { PluginSchema.validateView(strip, api) }
+        val bar = JSONObject("""{"layout":"focus","slots":{"hero":{"type":"progress","value":"{{high}}","min":"{{low}}","max":"{{top}}","from":"{{low}}","marker":"{{now}}"}}}""")
+        PluginSchema.validateView(bar, 16)
+        for (api in 9..15) rejected { PluginSchema.validateView(bar, api) }
+        // A plain progress bar is as old as it was.
+        PluginSchema.validateView(JSONObject("""{"layout":"focus","slots":{"hero":{"type":"progress","value":"{{x}}","max":10}}}"""), 9)
+        val list = JSONObject("""{"layout":"focus","slots":{"hero":{"type":"list","items":"days","item":{"title":"{{.title}}","range":{"from":"{{.low}}","to":"{{.high}}","min":"{{lo}}","max":"{{hi}}","now":"{{.now}}","start":"{{.l}}","end":"{{.h}}"}}}}}""")
+        PluginSchema.validateView(list, 16)
+        for (api in 9..15) rejected { PluginSchema.validateView(list, api) }
+        // The range needs all four numbers; nothing else may sneak in.
+        rejected { PluginSchema.validateView(JSONObject(list.toString().replace("\"min\":\"{{lo}}\",", "")), 16) }
+        rejected { PluginSchema.validateView(JSONObject(list.toString().replace("\"range\":{", "\"range\":{\"color\":\"#fff\",")), 16) }
+        rejected { PluginSchema.validateView(JSONObject("""{"layout":"focus","slots":{"hero":{"type":"strip","items":"hours","item":{"icon":"cloud"}}}}"""), 16) }
+        rejected { PluginSchema.validateView(JSONObject("""{"layout":"focus","slots":{"hero":{"type":"strip","items":"hours","item":{"title":"t","style":"x"}}}}"""), 16) }
+        // Readings that an icon names better than a word: an icon beside its value, spoken through a label. A title is optional.
+        val facts = JSONObject("""{"layout":"focus","slots":{"hero":{"type":"strip","style":"inline","items":"facts","item":{"icon":"{{.icon}}","value":"{{.value}}","label":"{{.label}}"}}}}""")
+        PluginSchema.validateView(facts, 16)
+        for (api in 9..15) rejected { PluginSchema.validateView(facts, api) }
+        PluginSchema.validateView(JSONObject(facts.toString().replace("\"style\":\"inline\"", "\"style\":\"stack\"")), 16)
+        rejected { PluginSchema.validateView(JSONObject(facts.toString().replace("\"inline\"", "\"side\"")), 16) }
+        rejected { PluginSchema.validateView(JSONObject("""{"layout":"focus","slots":{"hero":{"type":"strip","style":"inline","items":"facts","item":{"icon":"{{.icon}}","label":"{{.label}}"}}}}"""), 16) }
+        // The note after a row's icon belongs to the range, and is text, not a number.
+        PluginSchema.validateView(JSONObject(list.toString().replace("\"now\"", "\"note\":\"{{.rain}}\",\"now\"")), 16)
+        rejected { PluginSchema.validateView(JSONObject(list.toString().replace("\"now\"", "\"note\":7,\"now\"")), 16) }
+    }
+
     @Test fun panelUpdatePreviewRequiresApiTenAndUsesOnlyTheFixedTextComponent() {
         val view = JSONObject("""{"layout":"panel","slots":{"update":{"type":"text","value":"已更新到 0.1.5","tap":"updates"}}}""")
         PluginSchema.validateView(view, 10)

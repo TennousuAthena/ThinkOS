@@ -289,6 +289,8 @@
     <string name="setting_onboarding_idle_s">Тайм-аут настройки</string>
     <string name="form_region_search">Поиск региона</string>
     <string name="form_region_all">Все регионы</string>
+    <string name="form_remote_set">Задан</string>
+    <string name="form_remote_unset">Задайте в Companion</string>
     <string name="setting_onboarding_greeting_s">Интервал приветствий</string>
     <string name="setting_onboarding_initialized">Настройка инициализирована</string>
     <string name="setting_plugins_auto_update">Обновлять плагины</string>

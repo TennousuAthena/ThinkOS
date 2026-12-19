@@ -287,6 +287,8 @@
   "setting.onboarding.idle_s": "引導閒置結束",
   "form.region.search": "搜尋地區",
   "form.region.all": "所有地區",
+  "form.remote.set": "已設定",
+  "form.remote.unset": "在夥伴裡設定",
   "setting.onboarding.greeting_s": "問候輪換間隔",
   "setting.onboarding.initialized": "引導已初始化",
   "setting.plugins.auto_update": "自動更新外掛",

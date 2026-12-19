@@ -289,6 +289,8 @@
     <string name="setting_onboarding_idle_s">Tiempo de espera</string>
     <string name="form_region_search">Buscar regiones</string>
     <string name="form_region_all">Todas las regiones</string>
+    <string name="form_remote_set">Definida</string>
+    <string name="form_remote_unset">Definir en Companion</string>
     <string name="setting_onboarding_greeting_s">Intervalo de saludo</string>
     <string name="setting_onboarding_initialized">Configuración inicializada</string>
     <string name="setting_plugins_auto_update">Actualizar complementos</string>

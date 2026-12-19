@@ -36,6 +36,9 @@ internal object GlyphResources {
         "map-pin" to R.drawable.glyph_map_pin,
         "sliders-horizontal" to R.drawable.glyph_sliders_horizontal,
         "sunset" to R.drawable.glyph_sunset,
+        "thermometer" to R.drawable.glyph_thermometer,
+        "droplet" to R.drawable.glyph_droplet,
+        "wind" to R.drawable.glyph_wind,
         "unknown" to R.drawable.glyph_circle_question_mark
     )
 }

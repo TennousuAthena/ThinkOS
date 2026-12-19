@@ -164,7 +164,7 @@ export THINKOS_PLUGIN_TEST_BIN="$BIN_CACHE/plugin-test"
 
 launch 01 "$JAVA_TEST_HOME/bin/java" -cp "$BIN_CACHE" moe.kiwi.thinkos.plugin.NativeLua "$BIN_CACHE/libtos.dylib" "$BIN_CACHE/bootstrap.lua" "$REPO_ROOT/plugins/gallery/main.lua" "$REPO_ROOT/plugins/gallery/sources/bing.lua"
 launch 02 "$BIN_CACHE/budget-test"
-launch 03 "$BIN_CACHE/weather-test" "$REPO_ROOT/tools/tests/weather_test.lua" "$REPO_ROOT/plugins/weather/main.lua" "$REPO_ROOT/plugins/weather/forecast.lua" "$REPO_ROOT/plugins/weather/codes.lua" "$REPO_ROOT/tools/tests/fixtures/weather/forecast.json" "$REPO_ROOT/plugins/weather/manifest.json" "$REPO_ROOT/plugins/weather/i18n/en.json"
+launch 03 "$BIN_CACHE/weather-test" "$REPO_ROOT/tools/tests/weather_test.lua" "$REPO_ROOT/plugins/weather" "$REPO_ROOT/tools/tests/fixtures/weather"
 launch 04 "$BIN_CACHE/player-test" "$REPO_ROOT/tools/tests/player_test.lua" "$REPO_ROOT/plugins/player/main.lua" "$REPO_ROOT/plugins/player/m3u.lua" "$REPO_ROOT/plugins/player/library.lua" "$REPO_ROOT/plugins/player/manifest.json" "$REPO_ROOT/plugins/player/i18n/en.json" "$REPO_ROOT/plugins/player/online.lua" "$REPO_ROOT/plugins/player/online_contract.lua" -
 launch 05 "$BIN_CACHE/player-test" "$REPO_ROOT/tools/tests/radio_test.lua" "$REPO_ROOT/plugins/radio/main.lua" "$REPO_ROOT/plugins/radio/m3u.lua" "$REPO_ROOT/plugins/radio/playlist.lua" "$REPO_ROOT/plugins/radio/manifest.json" "$REPO_ROOT/plugins/radio/i18n/en.json" radio "$REPO_ROOT/plugins/radio/sources/radiobrowser.lua" "$REPO_ROOT/plugins/radio/categories.lua" "$REPO_ROOT/plugins/radio/health.lua"
 launch 06 "$REPO_ROOT/tools/tests/iptv_native.sh"

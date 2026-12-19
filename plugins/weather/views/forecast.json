@@ -4,12 +4,14 @@
   "faces": [
     {
       "detail": "{{summary}}",
-      "label": "{{hourlyTitle}}",
+      "label": "@tile.today",
       "content": {
-        "type": "chart",
-        "values": "{{hourly}}",
-        "style": "area",
-        "highlight": "{{highlight}}"
+        "type": "progress",
+        "value": "{{todayHigh}}",
+        "from": "{{todayLow}}",
+        "min": "{{rangeMin}}",
+        "max": "{{rangeMax}}",
+        "marker": "{{nowValue}}"
       }
     }
   ]

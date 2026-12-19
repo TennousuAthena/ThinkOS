@@ -106,6 +106,9 @@ type SchemaProgress struct {
 	Max any `json:"max,omitempty"`
 	Tap *string `json:"tap,omitempty"`
 	Weight *float64 `json:"weight,omitempty"`
+	Min any `json:"min,omitempty"`
+	From any `json:"from,omitempty"`
+	Marker any `json:"marker,omitempty"`
 }
 
 type SchemaChart struct {
@@ -127,6 +130,7 @@ type SchemaListRow struct {
 	Progress any `json:"progress,omitempty"`
 	Max any `json:"max,omitempty"`
 	Image *string `json:"image,omitempty"`
+	Range SchemaListRange `json:"range,omitempty"`
 }
 
 type SchemaList struct {
@@ -346,6 +350,34 @@ type SchemaFormNavItem struct {
 	Icon *string `json:"icon,omitempty"`
 }
 
+type SchemaStrip struct {
+	Type string `json:"type"`
+	Items string `json:"items"`
+	Item SchemaStripCell `json:"item"`
+	Current any `json:"current,omitempty"`
+	Weight *float64 `json:"weight,omitempty"`
+	Style *string `json:"style,omitempty"`
+}
+
+type SchemaStripCell struct {
+	Title *string `json:"title,omitempty"`
+	Icon *string `json:"icon,omitempty"`
+	Value string `json:"value"`
+	Caption *string `json:"caption,omitempty"`
+	Label *string `json:"label,omitempty"`
+}
+
+type SchemaListRange struct {
+	From any `json:"from"`
+	To any `json:"to"`
+	Min any `json:"min"`
+	Max any `json:"max"`
+	Now any `json:"now,omitempty"`
+	Start *string `json:"start,omitempty"`
+	End *string `json:"end,omitempty"`
+	Note *string `json:"note,omitempty"`
+}
+
 type SchemaManifest struct {
 	Id string `json:"id"`
 	Name string `json:"name"`
@@ -410,6 +442,7 @@ type SchemaSetting struct {
 	Format *string `json:"format,omitempty"`
 	Zero *string `json:"zero,omitempty"`
 	Presets []float64 `json:"presets,omitempty"`
+	Remote *bool `json:"remote,omitempty"`
 }
 
 type SchemaSettingChoice struct {
@@ -444,13 +477,13 @@ type SchemaApp struct {
 	Listed *bool `json:"listed,omitempty"`
 }
 
-const PluginAPI = 15
+const PluginAPI = 16
 
-var renderComponentTypes = map[string]int{"text": 1, "icon": 1, "clock": 1, "form": 1, "progress": 2, "chart": 2, "list": 2, "daylight": 2, "moon": 2, "image": 3, "carousel": 3, "controls": 7, "video": 7, "seekbar": 7, "nowplaying": 8, "tv": 8, "tabs": 8, "slider": 8, "toggle": 8, "grid": 8}
+var renderComponentTypes = map[string]int{"text": 1, "icon": 1, "clock": 1, "form": 1, "progress": 2, "chart": 2, "list": 2, "daylight": 2, "moon": 2, "image": 3, "carousel": 3, "controls": 7, "video": 7, "seekbar": 7, "nowplaying": 8, "tv": 8, "tabs": 8, "slider": 8, "toggle": 8, "grid": 8, "strip": 16}
 
 var renderLayouts = map[string]int{"stacks": 1, "focus": 1, "form": 1, "split": 2, "stage": 2, "tiles": 4, "aero": 5, "panel": 8}
 
-var renderComponentProperties = map[string]int{"tap": 2, "weight": 2, "current": 8, "nav": 9, "subtitle": 10, "primary": 10, "secondary": 10, "back": 10, "nowplaying.tap": 11, "scrollKey": 11}
+var renderComponentProperties = map[string]int{"tap": 2, "weight": 2, "current": 8, "nav": 9, "subtitle": 10, "primary": 10, "secondary": 10, "back": 10, "nowplaying.tap": 11, "scrollKey": 11, "progress.min": 16, "progress.from": 16, "progress.marker": 16}
 
 var renderTemplates = map[string]int{"glance": 1, "tile": 4}
 
@@ -464,7 +497,7 @@ var renderFormFields = map[string]int{"link": 1, "confirm": 9, "preview": 9, "na
 
 var renderSettingTypes = map[string]int{"time": 10}
 
-var renderFormIcons = map[string]bool{"wifi": true, "wifi-off": true, "volume": true, "volume-off": true, "brightness": true, "tv": true, "radio": true, "cast": true, "apps": true, "settings": true, "clear-day": true, "clear-night": true, "partly-day": true, "partly-night": true, "cloud": true, "fog": true, "rain": true, "shower": true, "snow": true, "thunder": true, "sun": true, "moon": true, "unknown": true, "monitor": true, "map-pin": true, "house": true, "sliders-horizontal": true, "puzzle": true, "moon-star": true, "sunset": true, "bluetooth": true}
+var renderFormIcons = map[string]bool{"wifi": true, "wifi-off": true, "volume": true, "volume-off": true, "brightness": true, "tv": true, "radio": true, "cast": true, "apps": true, "settings": true, "clear-day": true, "clear-night": true, "partly-day": true, "partly-night": true, "cloud": true, "fog": true, "rain": true, "shower": true, "snow": true, "thunder": true, "sun": true, "moon": true, "unknown": true, "monitor": true, "map-pin": true, "house": true, "sliders-horizontal": true, "puzzle": true, "moon-star": true, "sunset": true, "bluetooth": true, "thermometer": true, "droplet": true, "wind": true}
 
 // ValidateSettingTime accepts only API10 HH:mm values in five-minute steps.
 func ValidateSettingTime(value string, api int) error {
@@ -551,6 +584,7 @@ func ValidateRenderAPI(value any, api int) error {
                 minimum, known := renderComponentTypes[kind]
                 if !ok || !known || minimum > api { return fmt.Errorf("component requires a newer plugin API") }
                 if item, ok := node["item"].(map[string]any); ok && kind == "list" && api < 12 { if _, has := item["image"]; has { return fmt.Errorf("list thumbnails require a newer plugin API") } }
+                if item, ok := node["item"].(map[string]any); ok && kind == "list" && api < 16 { if _, has := item["range"]; has { return fmt.Errorf("list range bars require a newer plugin API") } }
                 for key, minimum := range renderComponentProperties {
                     if _, present := node[strings.TrimPrefix(key, kind+".")]; present && minimum > api { return fmt.Errorf("component property requires a newer plugin API") }
                 }

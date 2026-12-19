@@ -61,6 +61,9 @@
         },
         {
           "$ref": "#/$defs/grid"
+        },
+        {
+          "$ref": "#/$defs/strip"
         }
       ]
     },
@@ -508,8 +511,27 @@
           "type": "number",
           "minimum": 0,
           "maximum": 100
+        },
+        "min": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "from": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "marker": {
+          "type": [
+            "string",
+            "number"
+          ]
         }
-      }
+      },
+      "description": "A bar or a ring. With 'min', 'from' or 'marker' a bar shows a range on a scale instead of a fraction: the track is 'min'..'max' (min defaults to 0), the filled part runs from 'from' (default min) to 'value', and 'marker' puts a dot at one value of the scale (the temperature right now inside today's range). Ignored by rings."
     },
     "chart": {
       "title": "SchemaChart",
@@ -617,6 +639,9 @@
         "image": {
           "type": "string",
           "maxLength": 512
+        },
+        "range": {
+          "$ref": "#/$defs/listRange"
         }
       }
     },
@@ -1712,7 +1737,10 @@
         "puzzle",
         "moon-star",
         "sunset",
-        "bluetooth"
+        "bluetooth",
+        "thermometer",
+        "droplet",
+        "wind"
       ]
     },
     "formLink": {
@@ -1805,10 +1833,137 @@
           "maxLength": 64
         }
       }
+    },
+    "strip": {
+      "title": "SchemaStrip",
+      "type": "object",
+      "required": [
+        "type",
+        "items",
+        "item"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "strip"
+        },
+        "items": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "item": {
+          "$ref": "#/$defs/stripCell"
+        },
+        "current": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "style": {
+          "enum": [
+            "stack",
+            "inline"
+          ]
+        }
+      },
+      "description": "A fixed row of up to 12 equal cells that does not scroll (so a horizontal swipe still turns the page). 'items' is a state path to an array. In the default 'stack' style a cell shows a 'title' on top (such as an hour), an 'icon' (a name from the icon vocabulary), a 'value' and a short 'caption' under it, such as an hour with its weather and temperature. In the 'inline' style a cell is an icon beside its value, one line high, for readings that an icon names better than a word (feels-like temperature, humidity, wind); it shows no title or caption. 'current' is the 1-based cell to emphasise (the hour that is now)."
+    },
+    "stripCell": {
+      "title": "SchemaStripCell",
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "description": "'label' is the cell's name for screen readers and is never shown; it is what an icon-only cell says aloud. 'title' is optional: a strip whose cells have none has no title row, and likewise for 'caption'."
+    },
+    "listRange": {
+      "title": "SchemaListRange",
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "min",
+        "max"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "to": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "min": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "max": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "now": {
+          "type": [
+            "string",
+            "number"
+          ]
+        },
+        "start": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "end": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "description": "A range bar at the end of a row, in place of 'trailing'. A row that has 'range' is one line high: 'title', 'icon', 'note' (a short word after the icon, such as the chance of rain), then 'start' text, a bar whose track is 'min'..'max' (the same for every row, so the bars compare) filled from 'from' to 'to', and 'end' text. 'now' puts a dot on the bar. 'subtitle', 'trailing', 'progress' and 'image' are not shown on such a row; 'subtitle' is still read by screen readers."
     }
   },
   "x-thinkos-api": {
-    "current": 15,
+    "current": 16,
     "componentTypes": {
       "text": 1,
       "icon": 1,
@@ -1829,7 +1984,8 @@
       "tabs": 8,
       "slider": 8,
       "toggle": 8,
-      "grid": 8
+      "grid": 8,
+      "strip": 16
     },
     "layouts": {
       "stacks": 1,
@@ -1851,7 +2007,10 @@
       "secondary": 10,
       "back": 10,
       "nowplaying.tap": 11,
-      "scrollKey": 11
+      "scrollKey": 11,
+      "progress.min": 16,
+      "progress.from": 16,
+      "progress.marker": 16
     },
     "componentGroups": 2,
     "templates": {
@@ -1886,7 +2045,8 @@
       "depends": 9,
       "format": 9,
       "zero": 9,
-      "presets": 9
+      "presets": 9,
+      "remote": 16
     },
     "settingSources": {
       "region": 10
@@ -1971,6 +2131,7 @@
       "split.over": 11,
       "split.under": 11
     },
-    "listRowImage": 12
+    "listRowImage": 12,
+    "listRowRange": 16
   }
 }

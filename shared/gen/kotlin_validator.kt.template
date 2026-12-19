@@ -170,6 +170,7 @@ object PluginSchema {
                     if (kind != null) {
                         require(renderApis.getJSONObject("componentTypes").optInt(kind, API + 1) <= api) { "component requires a newer plugin API" }
                         if (kind == "list" && value.optJSONObject("item")?.has("image") == true) require(api >= renderApis.getInt("listRowImage")) { "list thumbnails require a newer plugin API" }
+                        if (kind == "list" && value.optJSONObject("item")?.has("range") == true) require(api >= renderApis.getInt("listRowRange")) { "list range bars require a newer plugin API" }
                         val properties = renderApis.getJSONObject("componentProperties")
                         for (key in properties.keys()) if (value.has(key.removePrefix("$kind."))) require(properties.getInt(key) <= api) { "component property requires a newer plugin API" }
                     }

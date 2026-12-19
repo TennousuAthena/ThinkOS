@@ -287,6 +287,8 @@
   "setting.onboarding.idle_s": "Tiempo de espera",
   "form.region.search": "Buscar regiones",
   "form.region.all": "Todas las regiones",
+  "form.remote.set": "Definida",
+  "form.remote.unset": "Definir en Companion",
   "setting.onboarding.greeting_s": "Intervalo de saludo",
   "setting.onboarding.initialized": "Configuración inicializada",
   "setting.plugins.auto_update": "Actualizar complementos",

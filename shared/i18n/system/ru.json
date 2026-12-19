@@ -287,6 +287,8 @@
   "setting.onboarding.idle_s": "Тайм-аут настройки",
   "form.region.search": "Поиск региона",
   "form.region.all": "Все регионы",
+  "form.remote.set": "Задан",
+  "form.remote.unset": "Задайте в Companion",
   "setting.onboarding.greeting_s": "Интервал приветствий",
   "setting.onboarding.initialized": "Настройка инициализирована",
   "setting.plugins.auto_update": "Обновлять плагины",

@@ -110,6 +110,35 @@ class RenderGeometryTest {
     }
 
     @Test
+    fun rangesSitOnASharedScaleAndNeverInventAnything() {
+        // Five days on one scale (10..22): each bar is placed on that scale, so the bars can be compared.
+        val monday = RenderGeometry.range(14.0, 20.0, 10.0, 22.0, 15.0)!!
+        assertEquals(1.0 / 3, monday.start, 1e-9); assertEquals(10.0 / 12, monday.end, 1e-9); assertEquals(5.0 / 12, monday.marker!!, 1e-9)
+        val friday = RenderGeometry.range(18.0, 21.0, 10.0, 22.0)!!
+        assertEquals(8.0 / 12, friday.start, 1e-9); assertEquals(11.0 / 12, friday.end, 1e-9); assertNull(friday.marker)
+        // A reversed range is turned the right way round; values off the scale are held at its edges.
+        val reversed = RenderGeometry.range(20.0, 14.0, 10.0, 22.0)!!
+        assertEquals(1.0 / 3, reversed.start, 1e-9); assertEquals(10.0 / 12, reversed.end, 1e-9)
+        val outside = RenderGeometry.range(-5.0, 99.0, 10.0, 22.0, 99.0)!!
+        assertEquals(0.0, outside.start, 0.0); assertEquals(1.0, outside.end, 0.0); assertEquals(1.0, outside.marker!!, 0.0)
+        // A single value is a range of no length: a dot, not nothing.
+        val point = RenderGeometry.range(15.0, 15.0, 10.0, 20.0)!!
+        assertEquals(point.start, point.end, 0.0)
+    }
+
+    @Test
+    fun rangesWithMissingOrBrokenNumbersAreNotDrawn() {
+        assertNull(RenderGeometry.range(null, 20.0, 10.0, 22.0)); assertNull(RenderGeometry.range(14.0, null, 10.0, 22.0))
+        assertNull(RenderGeometry.range(14.0, 20.0, null, 22.0)); assertNull(RenderGeometry.range(14.0, 20.0, 10.0, null))
+        assertNull(RenderGeometry.range(Double.NaN, 20.0, 10.0, 22.0)); assertNull(RenderGeometry.range(14.0, Double.POSITIVE_INFINITY, 10.0, 22.0))
+        assertNull(RenderGeometry.range(14.0, 20.0, 22.0, 10.0)); assertNull(RenderGeometry.range(14.0, 20.0, 10.0, 10.0))
+        assertNull(RenderGeometry.range(1.0, 2.0, -Double.MAX_VALUE, Double.MAX_VALUE))
+        // A marker that is not a number is left out; the bar itself stays.
+        val bar = RenderGeometry.range(14.0, 20.0, 10.0, 22.0, Double.NaN)!!
+        assertNull(bar.marker)
+    }
+
+    @Test
     fun chartsRetainMissingSamplesAsBreaksAndCentreSingletons() {
         val projected = RenderGeometry.chart(listOf(0.0, null, 10.0, Double.NaN), 300.0, 100.0)
         assertEquals(RenderGeometry.Point(0.0, 100.0), projected.points[0])

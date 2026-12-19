@@ -5,6 +5,16 @@ import org.junit.Test
 import kotlin.random.Random
 
 class TilesTest {
+    @Test fun aTilesTrackIsItsForegroundColourFadedNotTheForegroundItself() {
+        val white = 0xffffffff.toInt(); val dark = 0xff1b1d21.toInt()
+        // Same colour, about a third of the strength: a bar's track on a tile stays visibly dimmer than its fill.
+        assertEquals(0x4dffffff, Palette.faded(white))
+        assertEquals(0x4d1b1d21, Palette.faded(dark))
+        // Whatever alpha it came with, so a tile that is already translucent cannot make the track stronger.
+        assertEquals(0x4dffffff, Palette.faded(0x80ffffff.toInt()))
+        assertTrue(Palette.faded(white) != white)
+    }
+
     @Test fun metroSquareSizesStaySquareAndWideKeepsTwoToOneModules() {
         for ((w,h) in listOf(1280 to 800,800 to 1280)) {
             for (size in listOf("small","medium","large")) {

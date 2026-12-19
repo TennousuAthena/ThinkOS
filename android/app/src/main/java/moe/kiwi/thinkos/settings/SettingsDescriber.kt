@@ -89,6 +89,16 @@ class SettingsDescriber(
             }
             if (field.type == FieldType.TEXT) entry["maxLength"] = field.maxLength.toLong()
             if (field.secret) { entry["secret"] = true; entry["hasValue"] = (resolved.value as String).isNotEmpty() }
+            if (field.remote) {
+                // A value only the companion can write: the device row says whether there is one (a host is shown as it is), and where to set it.
+                entry["remote"] = true
+                val text = (resolved.value as? String).orEmpty()
+                entry["display"] = when {
+                    text.isEmpty() -> labels.resolve(SettingsStore.SYSTEM, "@form.remote.unset", locale)
+                    field.secret -> labels.resolve(SettingsStore.SYSTEM, "@form.remote.set", locale)
+                    else -> text
+                }
+            }
             entry
         }
         return mapOf("scope" to scopeId, "name" to scopeName(scopeId, locale), "fields" to fields,

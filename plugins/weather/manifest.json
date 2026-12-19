@@ -1,8 +1,8 @@
 {
   "id": "weather",
   "name": "@name",
-  "version": "0.4.0",
-  "api": 9,
+  "version": "0.6.0",
+  "api": 16,
   "main": "main.lua",
   "permissions": [
     "network",
@@ -39,6 +39,101 @@
       ],
       "group": "@group.data",
       "level": "normal"
+    },
+    "provider": {
+      "type": "choice",
+      "label": "@setting.provider",
+      "default": "open-meteo",
+      "choices": [
+        {
+          "value": "open-meteo",
+          "label": "@provider.open_meteo"
+        },
+        {
+          "value": "weatherapi",
+          "label": "@provider.weatherapi"
+        },
+        {
+          "value": "qweather",
+          "label": "@provider.qweather"
+        },
+        {
+          "value": "metno",
+          "label": "@provider.metno"
+        }
+      ],
+      "group": "@group.data",
+      "level": "normal"
+    },
+    "openmeteo_key": {
+      "type": "text",
+      "label": "@setting.openmeteo_key",
+      "default": "",
+      "maxLength": 128,
+      "secret": true,
+      "group": "@group.data",
+      "level": "advanced",
+      "depends": {
+        "key": "provider",
+        "value": "open-meteo"
+      },
+      "remote": true
+    },
+    "weatherapi_key": {
+      "type": "text",
+      "label": "@setting.weatherapi_key",
+      "default": "",
+      "maxLength": 128,
+      "secret": true,
+      "group": "@group.data",
+      "level": "normal",
+      "depends": {
+        "key": "provider",
+        "value": "weatherapi"
+      },
+      "remote": true
+    },
+    "qweather_key": {
+      "type": "text",
+      "label": "@setting.qweather_key",
+      "default": "",
+      "maxLength": 128,
+      "secret": true,
+      "group": "@group.data",
+      "level": "normal",
+      "depends": {
+        "key": "provider",
+        "value": "qweather"
+      },
+      "remote": true
+    },
+    "qweather_host": {
+      "type": "text",
+      "label": "@setting.qweather_host",
+      "default": "",
+      "maxLength": 64,
+      "group": "@group.data",
+      "placeholder": "@placeholder.qweather_host",
+      "level": "normal",
+      "depends": {
+        "key": "provider",
+        "value": "qweather"
+      },
+      "remote": true
+    },
+    "metno_contact": {
+      "type": "text",
+      "label": "@setting.metno_contact",
+      "default": "github.com/TennousuAthena/ThinkOS",
+      "maxLength": 100,
+      "group": "@group.data",
+      "placeholder": "@placeholder.metno_contact",
+      "level": "normal",
+      "depends": {
+        "key": "provider",
+        "value": "metno"
+      },
+      "remote": true
     },
     "stale_after": {
       "type": "number",

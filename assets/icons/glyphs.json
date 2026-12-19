@@ -159,6 +159,21 @@
       "lucide": "sunset",
       "iconfont_id": 47659267
     },
+    "thermometer": {
+      "file": "lucide/thermometer.svg",
+      "lucide": "thermometer",
+      "iconfont_id": 47659368
+    },
+    "droplet": {
+      "file": "lucide/droplet.svg",
+      "lucide": "droplet",
+      "iconfont_id": 47658186
+    },
+    "wind": {
+      "file": "lucide/wind.svg",
+      "lucide": "wind",
+      "iconfont_id": 47659344
+    },
     "unknown": {
       "file": "lucide/circle-question-mark.svg",
       "lucide": "circle-question-mark",
