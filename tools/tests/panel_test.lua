@@ -57,6 +57,7 @@ print("PASS a closed panel ignores late mode results and releases its clock time
 
 -- A held button opens its own settings; the plain tap keeps toggling.
 mode = "day"; calls = {}; opened = {}
+assert(state.footer == nil) -- the held Wi-Fi button is the only way to the network page
 emit("tap", "wifi.hold")
 assert(opened[1] == "android:wifi" and #calls == 0)
 emit("tap", "redshift.hold")

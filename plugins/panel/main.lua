@@ -35,7 +35,6 @@ local function render()
     mute = { on = d.muted == true, icon = d.muted and "volume-off" or "volume" },
     redshift = { on = mode == "redshift" },
     sleep = { on = mode == "sleep" },
-    footer = t("network.footer"),
     update = notice,
   })
 end
@@ -77,8 +76,6 @@ tos.on("tap", function(name)
     tos.settings.open("system", "mode")
   elseif name == "settings" then
     tos.settings.open("system")
-  elseif name == "network" then
-    tos.device.openAndroid("wifi")
   elseif name == "apps" then
     tos.apps.open("launcher")
   elseif name == "updates" then

@@ -47,7 +47,7 @@ def main():
     seed=json.loads(history);assert seed['result']['kind']=='updated' and not seed['result']['needs_recovery_clear']
     q={'complete':False,'passed':[],'initial_status':broadcast_json(d,'update_status'),'fixtures':'real completed update history replay when requested; expiry and failure UI fixtures; no new package installation'}
     version=q['initial_status']['current_version'];code=q['initial_status']['current_code'];message='已更新到 '+version
-    network_label=json.loads((ROOT/'plugins/panel/i18n/zh-Hans.json').read_text())['network.footer']
+    mute_label=json.loads((ROOT/'plugins/panel/i18n/zh-Hans.json').read_text())['mute']
     def save(): (args.output/'results.json').write_text(json.dumps(q,ensure_ascii=False,indent=2)+'\n')
     def check(name,condition):
         if not condition:raise AssertionError(name)
@@ -98,7 +98,7 @@ def main():
                   '已完成夜间更新' in (broadcast_json(d,'update_state').get('result') or {}).get('notes',''))
             d.screenshot(args.output/(name+'-native.png'));back()
             panel()
-            check(name+' control panel shows update result and keeps network access',find(message,True) is not None and find(network_label) is not None)
+            check(name+' control panel shows update result and keeps its buttons',find(message,True) is not None and any(n.get('content-desc')==mute_label for n in visible_nodes(tree())))
             node=find(message,True);a,b,c,e=node_bounds(node)
             screen=broadcast_json(d,'stage_state')
             check(name+' control-panel result stays inside the actual screen',0<=a<c<=screen['width'] and 0<=b<e<=screen['height'])

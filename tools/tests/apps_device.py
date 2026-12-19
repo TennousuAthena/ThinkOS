@@ -185,8 +185,11 @@ def main():
             before_brightness=brightness();before_tasks=activities('wifi-before')
             root=tree();a,b,c,e=node_bounds(root.find('node'))
             d.shell('input','swipe',(a+c)//2,b+6,(a+c)//2,int(e*.45),300)
-            footer=json.loads((ROOT/'plugins/panel/i18n/zh-Hans.json').read_text())['network.footer']
-            tap(find(footer));wait(lambda:'com.android.settings' in focused())
+            words=json.loads((ROOT/'plugins/panel/i18n/zh-Hans.json').read_text());sheet=tree()
+            row=node_bounds(next(n for n in sheet.iter('node') if n.get('content-desc')==words['mute']))[1]
+            wifi=next(n for n in sheet.iter('node') if n.get('content-desc') not in (None,'',words['mute'],words['redshift']) and node_bounds(n)[1]==row)
+            a,b,c,e=node_bounds(wifi);d.shell('input','swipe',(a+c)//2,(b+e)//2,(a+c)//2,(b+e)//2,900)
+            wait(lambda:'com.android.settings' in focused())
             began=time.monotonic();presence_off();d.debug('hold_attention');sleep_outside(began,'com.android.settings')
             returned('wifi-back','KEYCODE_BACK','tiles.apps',began,before_brightness,before_tasks)
 

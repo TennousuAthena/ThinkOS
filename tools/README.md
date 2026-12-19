@@ -110,7 +110,7 @@ adb shell am broadcast -n moe.kiwi.thinkos/.DebugReceiver --es command hold_atte
 
 | 脚本 | 验证什么 |
 |---|---|
-| `tests/panel_device.py` | 控制面板（32 项）：开头先强制停止再启动（保证只有一个 ThinkOS 任务）并走一遍“网络设置 → 安卓 Wi-Fi 页 → 返回键 → 锁定挂回”；之后是从顶边下拉打开、亮度与音量滑块、静音、关闭的各种方式（上拉、Home、点遮罩、无操作）、顶边的横滑与点按仍归页面、设置与网络按钮、`panel.enabled` 关掉后不响应。结束时把亮度、音量和设置放回 |
+| `tests/panel_device.py` | 控制面板（32 项）：开头先强制停止再启动（保证只有一个 ThinkOS 任务）并走一遍“长按 Wi-Fi → 安卓 Wi-Fi 页 → 返回键 → 锁定挂回”；之后是从顶边下拉打开、亮度与音量滑块、静音、关闭的各种方式（上拉、Home、点遮罩、无操作）、顶边的横滑与点按仍归页面、设置按钮、长按 Wi-Fi、`panel.enabled` 关掉后不响应。结束时把亮度、音量和设置放回 |
 | `tests/immersive_device.py` | `system/thinkos-immersive`：从上下边缘滑动，两条系统栏的 `mTransientBar` 都应保持 `NONE`（6 项）。没装模块时 4 项失败，这是基线；装好后全过 |
 | `../system/test/run-immersive.sh` | 钩子的主机测试（10 项），不需要设备 |
 | `tests/fixtures/icon-probe/` | 取自 Iconfont 的 23 个图标名：四个页面——系统图标 10 个和天气图标 13 个，各有一个磁贴页和一个列表页，把每个名字都放出来看渲染。`tools/plugin-push.sh tools/tests/fixtures/icon-probe` 推到 debug 设备，调试命令 `page --es value icon-probe.tiles`（`.list`、`.weather`、`.weather-list`）打开，看完 `--remove icon-probe`。竖屏一屏最多 12 张中号磁贴，所以 13 个天气名字里最后一个（`unknown`）只在列表页能看到 |

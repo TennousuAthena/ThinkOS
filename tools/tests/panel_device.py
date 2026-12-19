@@ -61,6 +61,16 @@ def main():
             if node.get('content-desc') == desc: return node
         return None
 
+    def wifi_button(root):
+        # Labelled with the network's name: it is the button in the mute button's row that is neither mute nor redshift.
+        row = bounds(find(plugin['mute'], root))[1]
+        return next(n for n in root.iter('node') if n.get('content-desc') not in (None, '', plugin['mute'], plugin['redshift'])
+                    and bounds(n)[1] == row)
+
+    def hold(node):
+        x, y = center(node)
+        swipe(x, y, x, y, 900)
+
     def wait(test, seconds=8):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
@@ -124,9 +134,8 @@ def main():
         # task is in front on that way back, and then Android refuses to start the lock: it has to try again from the window focus.
         swipe(width // 2, edge, width // 2, int(height * .45))
         sheet_open()
-        footer = next((n for n in tree().iter('node') if n.get('text') == plugin['network.footer']), None)
-        if footer is not None: device.tap(*center(footer))
-        check('the network line opens Android\'s Wi-Fi screen', footer is not None and wait(lambda: 'settings' in focus() or None, 8), focus())
+        hold(wifi_button(tree()))
+        check('holding the Wi-Fi button opens Android\'s Wi-Fi screen', wait(lambda: 'settings' in focus() or None, 8), focus())
         time.sleep(2.5)
         device.shell('input', 'keyevent', 'KEYCODE_BACK')
         check('the Back key comes back to ThinkOS', wait(lambda: APP in focus() or None, 8), focus())
@@ -182,9 +191,7 @@ def main():
         check('and tapping again puts it back', (find(plugin['mute']).get('checked') == 'true') == was)
 
         # ---- closing ----
-        footer = next((node for node in tree().iter('node') if node.get('text') == plugin['network.footer']), None)
-        assert footer is not None, 'Missing panel footer for the close gesture'
-        close_x, close_y = center(footer)
+        close_x, close_y = width // 2, bounds(find(volume_label))[3] + 20  # the sheet below the last slider
         swipe(close_x, close_y, close_x, 20)
         check('a pull up closes the sheet', wait(lambda: not open_now() or None, 4))
         swipe(width // 2, edge, width // 2, int(height * .45))
@@ -225,18 +232,14 @@ def main():
 
         swipe(width // 2, edge, width // 2, int(height * .45))
         sheet_open()
-        root = tree()
-        footer = next((n for n in root.iter('node') if n.get('text') == plugin['network.footer']), None)
-        check('the network line names the network setting', footer is not None)
-        if footer is not None:
-            device.tap(*center(footer))
-            check('tapping it opens Android\'s Wi-Fi screen', wait(lambda: 'settings' in focus() or None, 8), focus())
-            shot('android-wifi')
-            device.shell('input', 'keyevent', 'KEYCODE_HOME')
-            check('Home comes back to ThinkOS', wait(lambda: APP in focus() or None, 8), focus())
-            time.sleep(1.0)
-            lock = device.shell('dumpsys', 'activity', 'activities')
-            check('and the kiosk lock is on again', 'mLockTaskModeState=LOCKED' in lock)
+        hold(wifi_button(tree()))
+        check('holding Wi-Fi again opens Android\'s Wi-Fi screen', wait(lambda: 'settings' in focus() or None, 8), focus())
+        shot('android-wifi')
+        device.shell('input', 'keyevent', 'KEYCODE_HOME')
+        check('Home comes back to ThinkOS', wait(lambda: APP in focus() or None, 8), focus())
+        time.sleep(1.0)
+        lock = device.shell('dumpsys', 'activity', 'activities')
+        check('and the kiosk lock is on again', 'mLockTaskModeState=LOCKED' in lock)
 
         # ---- the lock comes back ----
         # Lock-task can be refused on the way back from an Android screen (the task is not in front yet when ThinkOS resumes);

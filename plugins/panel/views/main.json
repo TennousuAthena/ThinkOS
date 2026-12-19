@@ -81,12 +81,6 @@
         }
       ]
     },
-    "footer": {
-      "type": "text",
-      "value": "{{footer}}",
-      "style": "caption",
-      "tap": "network"
-    },
     "update": {
       "type": "text",
       "value": "{{update}}",

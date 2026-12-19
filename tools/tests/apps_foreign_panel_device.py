@@ -188,10 +188,10 @@ def main():
                 system=json.loads((ROOT/'shared/i18n/system'/f'{table}.json').read_text())
                 plugin=json.loads((ROOT/'plugins/panel/i18n'/f'{table}.json').read_text())
                 pull();tap_node=wait(lambda:find(system['media_brightness']))
-                labels=[plugin['settings'],plugin['apps'],plugin['network.footer'],system['media_volume']]
+                labels=[plugin['settings'],plugin['apps'],system['media_volume']]
                 check(shape+' '+locale+' real top pull shows the shared translated panel',all(find(label) is not None for label in labels))
-                metrics=panel()['textMetrics'];assert set(metrics)=={'header','footer'}
-                check(shape+' '+locale+' native date and network text fit without clipping or ellipsis',
+                metrics=panel()['textMetrics'];assert set(metrics)=={'header'}
+                check(shape+' '+locale+' native date text fits without clipping or ellipsis',
                       metrics['header']['lines']==1 and all(m['layoutHeight']<=m['availableHeight'] and m['ellipsis']==0 for m in metrics.values()))
                 check(shape+' '+locale+' panel keeps the foreign video advancing without an Activity pause',PACKAGE+'/' in focus() and continues(before))
                 report['cases'][shape+'-'+locale]={'before':before,'during':fixture(),'panel':panel(),'brightness_bounds':node_bounds(tap_node)}
