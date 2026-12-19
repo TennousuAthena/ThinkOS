@@ -61,16 +61,6 @@ def main():
             if node.get('content-desc') == desc: return node
         return None
 
-    def wifi_button(root):
-        # Labelled with the network's name: it is the button in the mute button's row that is neither mute nor redshift.
-        row = bounds(find(plugin['mute'], root))[1]
-        return next(n for n in root.iter('node') if n.get('content-desc') not in (None, '', plugin['mute'], plugin['redshift'])
-                    and bounds(n)[1] == row)
-
-    def hold(node):
-        x, y = center(node)
-        swipe(x, y, x, y, 900)
-
     def wait(test, seconds=8):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
@@ -80,6 +70,15 @@ def main():
         return None
 
     def swipe(x1, y1, x2, y2, ms=250): device.shell('input', 'swipe', int(x1), int(y1), int(x2), int(y2), ms)
+
+    def hold(x, y, ms=900): device.shell('input', 'swipe', int(x), int(y), int(x), int(y), ms)
+
+    def is_class(node, name): return node.get('class', '').endswith(name)
+
+    def wifi_tile(root=None):
+        """The Wi-Fi button: the toggle at the top left of the sheet. It is named after the network, so it is found by place."""
+        toggles = [n for n in (root if root is not None else tree()).iter('node') if is_class(n, 'ToggleButton')]
+        return min(toggles, key=lambda n: (bounds(n)[1], bounds(n)[0]), default=None)
 
     def shot(name): device.screenshot(args.output / (name + '.png'))
 
@@ -134,8 +133,9 @@ def main():
         # task is in front on that way back, and then Android refuses to start the lock: it has to try again from the window focus.
         swipe(width // 2, edge, width // 2, int(height * .45))
         sheet_open()
-        hold(wifi_button(tree()))
-        check('holding the Wi-Fi button opens Android\'s Wi-Fi screen', wait(lambda: 'settings' in focus() or None, 8), focus())
+        tile = wifi_tile()
+        if tile is not None: hold(*center(tile))
+        check('holding the Wi-Fi button opens Android\'s Wi-Fi screen', tile is not None and wait(lambda: 'settings' in focus() or None, 8), focus())
         time.sleep(2.5)
         device.shell('input', 'keyevent', 'KEYCODE_BACK')
         check('the Back key comes back to ThinkOS', wait(lambda: APP in focus() or None, 8), focus())
@@ -191,7 +191,10 @@ def main():
         check('and tapping again puts it back', (find(plugin['mute']).get('checked') == 'true') == was)
 
         # ---- closing ----
-        close_x, close_y = width // 2, bounds(find(volume_label))[3] + 20  # the sheet below the last slider
+        # The pull up starts on the sheet itself, at its lower edge (the drag handle), where there is no button or slider.
+        sheet = find(plugin['name'])
+        assert sheet is not None, 'Missing panel for the close gesture'
+        close_x, close_y = width // 2, bounds(sheet)[3] - 24
         swipe(close_x, close_y, close_x, 20)
         check('a pull up closes the sheet', wait(lambda: not open_now() or None, 4))
         swipe(width // 2, edge, width // 2, int(height * .45))
@@ -232,14 +235,44 @@ def main():
 
         swipe(width // 2, edge, width // 2, int(height * .45))
         sheet_open()
-        hold(wifi_button(tree()))
-        check('holding Wi-Fi again opens Android\'s Wi-Fi screen', wait(lambda: 'settings' in focus() or None, 8), focus())
-        shot('android-wifi')
-        device.shell('input', 'keyevent', 'KEYCODE_HOME')
-        check('Home comes back to ThinkOS', wait(lambda: APP in focus() or None, 8), focus())
-        time.sleep(1.0)
-        lock = device.shell('dumpsys', 'activity', 'activities')
-        check('and the kiosk lock is on again', 'mLockTaskModeState=LOCKED' in lock)
+        root = tree()
+        # The time stands at the start of the header row and the date at its end (right to left, the other way round).
+        sheet_nodes = list(root.iter('node'))
+        toggles = [n for n in sheet_nodes if is_class(n, 'ToggleButton')]
+        sliders = [n for n in sheet_nodes if is_class(n, 'SeekBar')]
+        top_of_tiles = min((bounds(n)[1] for n in toggles), default=0)
+        heading = sorted((n for n in sheet_nodes if is_class(n, 'TextView') and n.get('text') and bounds(n)[3] <= top_of_tiles),
+                         key=lambda n: bounds(n)[0])
+        check('the header is two texts, the time and the date', len(heading) == 2, [n.get('text') for n in heading])
+        if len(heading) == 2 and toggles and sliders:
+            rtl = bool(re.search('[\u0590-\u08ff]', heading[0].get('text') + heading[1].get('text')))
+            start_edge = min(bounds(n)[0] for n in toggles)
+            end_edge = max(bounds(n)[2] for n in sliders)
+            near = lambda a, b: abs(a - b) <= 8
+            time_text, date_text = (heading[1], heading[0]) if rtl else (heading[0], heading[1])
+            check('the time stands at the start edge', near(bounds(time_text)[2] if rtl else bounds(time_text)[0], end_edge if rtl else start_edge),
+                  (time_text.get('text'), bounds(time_text), start_edge, end_edge))
+            check('the date stands at the end edge', near(bounds(date_text)[0] if rtl else bounds(date_text)[2], start_edge if rtl else end_edge),
+                  (date_text.get('text'), bounds(date_text), start_edge, end_edge))
+            check('and they do not touch', bounds(heading[0])[2] < bounds(heading[1])[0], [bounds(n) for n in heading])
+        shot('header')
+        # No separate network button under the sliders: the sheet ends just below the volume slider (an update notice would add a row).
+        sheet = next((n for n in sheet_nodes if n.get('content-desc') == plugin['name']), None)
+        volume = find(volume_label, root)
+        if sheet is not None and volume is not None:
+            below = bounds(sheet)[3] - bounds(volume)[3]
+            check('there is no network button under the sliders', below < 90, below)
+        tile = wifi_tile(root)
+        check('the Wi-Fi button is there', tile is not None)
+        if tile is not None:
+            hold(*center(tile))
+            check('holding it opens Android\'s Wi-Fi screen', wait(lambda: 'settings' in focus() or None, 8), focus())
+            shot('android-wifi')
+            device.shell('input', 'keyevent', 'KEYCODE_HOME')
+            check('Home comes back to ThinkOS', wait(lambda: APP in focus() or None, 8), focus())
+            time.sleep(1.0)
+            lock = device.shell('dumpsys', 'activity', 'activities')
+            check('and the kiosk lock is on again', 'mLockTaskModeState=LOCKED' in lock)
 
         # ---- the lock comes back ----
         # Lock-task can be refused on the way back from an Android screen (the task is not in front yet when ThinkOS resumes);

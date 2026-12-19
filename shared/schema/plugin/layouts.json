@@ -1675,7 +1675,7 @@
         "footer": "footer",
         "update": "notice"
       },
-      "description": "The control sheet that slides down from the top edge over whatever page is showing. 'quick' is one row of toggles, 'levels' a stack of sliders, 'media' the media controls (the OS collapses it while nothing is loaded); 'header' and 'footer' are text rows. Only the plugin that holds the panel role and system.device can supply it; the OS owns the gesture, the sheet and its look. API10 adds the optional update text slot: OS-owned two-line result/notes preview, collapsed when empty. Its tap opens the complete native update page."
+      "description": "The control sheet that slides down from the top edge over whatever page is showing. 'quick' is one row of toggles, 'levels' a stack of sliders, 'media' the media controls (the OS collapses it while nothing is loaded); 'header' is a text row, or a group of two texts that stand on one row, the first at its start and the second at its end (the time and the date; the second is cut with an ellipsis before it can reach the first); 'footer' is a text row. Only the plugin that holds the panel role and system.device can supply it; the OS owns the gesture, the sheet and its look. API10 adds the optional update text slot: OS-owned two-line result/notes preview, collapsed when empty. Its tap opens the complete native update page."
     },
     "formIcon": {
       "description": "A registered monochrome vector glyph; no arbitrary image, font, path or style.",
