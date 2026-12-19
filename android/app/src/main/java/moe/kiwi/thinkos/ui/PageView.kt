@@ -323,7 +323,13 @@ internal class ComponentGroup(
                         style == "body" || style == "caption" -> value.secondary
                         else -> value.primary
                     })
-                    view.gravity = if (photoNotice || panelSlot == "header" || panelSlot == "update") Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+                    // The second text of a header that holds two (the date) stands at the end of the row, the first (the time) at the start.
+                    val atEnd = panelSlot == "header" && headerRow() != null && item === bound.last()
+                    view.gravity = when {
+                        atEnd -> Gravity.END or Gravity.CENTER_VERTICAL
+                        photoNotice || panelSlot == "header" || panelSlot == "update" -> Gravity.START or Gravity.CENTER_VERTICAL
+                        else -> Gravity.CENTER
+                    }
                     (view.background as? PanelPillDrawable)?.palette = value
                     if (photoNotice) view.setShadowLayer(2 * resources.displayMetrics.density, 0f, 1f, 0x99000000.toInt())
                     else view.paint.clearShadowLayer()
@@ -412,6 +418,20 @@ internal class ComponentGroup(
             item.renderer?.capturesHorizontalAt(x - view.left - view.translationX, y - view.top - view.translationY) == true
     }
     val components: Int get() = bound.size
+    /** The two texts of a panel header that stands as one row (time at the start, date at the end), or null for any other content. */
+    private fun headerRow(): Pair<TextView, TextView>? {
+        if (panelSlot != "header") return null
+        val shown = bound.filter { it.view.visibility != GONE }.map { it.view }
+        if (shown.size != 2) return null
+        val first = shown[0] as? TextView ?: return null
+        val second = shown[1] as? TextView ?: return null
+        return first to second
+    }
+    private fun naturalWidth(view: TextView): Int =
+        ceil(android.text.Layout.getDesiredWidth(view.text, view.paint).toDouble()).toInt() + view.paddingLeft + view.paddingRight
+    private fun headerRowPlan(pair: Pair<TextView, TextView>, width: Int): PanelHeaderRow.Plan = PanelHeaderRow.plan(
+        width, naturalWidth(pair.first), naturalWidth(pair.second), (12 * resources.displayMetrics.density).toInt(),
+        layoutDirection == LAYOUT_DIRECTION_RTL)
     /** Native panel geometry may reserve a single caption's natural width. */
     fun singleTextWidth(): Int? = (bound.singleOrNull()?.view as? TextView)?.let {
         ceil(android.text.Layout.getDesiredWidth(it.text, it.paint).toDouble()).toInt() + it.paddingLeft + it.paddingRight
@@ -437,6 +457,14 @@ internal class ComponentGroup(
             val cellW = ((w - gap * (columns - 1)) / columns).coerceAtLeast(0)
             val cellH = ((h - gap * (rows - 1)) / rows).coerceAtLeast(0)
             bound.forEach { it.view.measure(MeasureSpec.makeMeasureSpec(cellW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(cellH, MeasureSpec.EXACTLY)) }
+            setMeasuredDimension(w, h)
+            return
+        }
+        headerRow()?.let { pair ->
+            val plan = headerRowPlan(pair, w)
+            val rowHeight = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
+            pair.first.measure(MeasureSpec.makeMeasureSpec(plan.lead.width, MeasureSpec.EXACTLY), rowHeight)
+            pair.second.measure(MeasureSpec.makeMeasureSpec(plan.trail.width, MeasureSpec.EXACTLY), rowHeight)
             setMeasuredDimension(w, h)
             return
         }
@@ -513,6 +541,12 @@ internal class ComponentGroup(
                 val y = startY + (index / columns) * (cellH + gap)
                 item.view.layout(x, y, x + cellW, y + cellH)
             }
+            return
+        }
+        headerRow()?.let { pair ->
+            val plan = headerRowPlan(pair, width)
+            pair.first.layout(plan.lead.left, 0, plan.lead.right, height)
+            pair.second.layout(plan.trail.left, 0, plan.trail.right, height)
             return
         }
         if (panelSlot == "footer") {

@@ -2,9 +2,18 @@
   "layout": "panel",
   "slots": {
     "header": {
-      "type": "text",
-      "value": "{{header}}",
-      "style": "title"
+      "children": [
+        {
+          "type": "text",
+          "value": "{{time}}",
+          "style": "title"
+        },
+        {
+          "type": "text",
+          "value": "{{date}}",
+          "style": "title"
+        }
+      ]
     },
     "quick": {
       "children": [
@@ -80,12 +89,6 @@
           "type": "seekbar"
         }
       ]
-    },
-    "footer": {
-      "type": "text",
-      "value": "{{footer}}",
-      "style": "caption",
-      "tap": "network"
     },
     "update": {
       "type": "text",

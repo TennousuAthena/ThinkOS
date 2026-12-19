@@ -679,8 +679,21 @@ export class Renderer {
         const columns = toggles.length > 4 ? 3 : Math.max(1, toggles.length), rows = Math.ceil(toggles.length / columns);
         toggles.forEach((toggle: Json, index: number) => this.component(toggle, c, { x: box.x + (index % columns) * box.w / columns, y: box.y + Math.floor(index / columns) * box.h / rows, w: box.w / columns, h: box.h / rows }, `quick:${index}`));
       } else if (role === 'levels') levels.forEach((level: Json, index: number) => this.component(level, c, { ...box, y: box.y + index * box.h / levels.length, h: box.h / levels.length }, `level:${index}`));
+      else if (role === 'header') this.panelHeader(slots[role], c, box);
       else this.group(slots[role], c, box);
     }
+  }
+
+  /**
+   * The header of the sheet, as PageView lays it out: one text at the start of the row, or two, the first (the time) at the start and
+   * the second (the date) at the end, mirrored for right-to-left languages. Both texts sit in the whole row; the device cuts a date that
+   * would reach the time with an ellipsis, and this preview does not measure text to do the same.
+   */
+  private panelHeader(definition: Json, c: Context, b: Box) {
+    const texts = (definition.children ?? [definition]).filter((child: Json) => child.type === 'text').slice(0, 2).map((child: Json) => text(child.value, c));
+    const start = this.rtl() ? 'right' : 'left', end = this.rtl() ? 'left' : 'right', style = { size: 32, weight: 500, lines: 1 };
+    if (texts[0]) this.label(texts[0], b, { ...style, align: start });
+    if (texts[1]) this.label(texts[1], b, { ...style, align: end });
   }
 
   private installInput() {

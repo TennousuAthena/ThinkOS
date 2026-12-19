@@ -41,6 +41,15 @@ class PluginSchemaTest {
         rejected { PluginSchema.validateFormNavigation(nav, 10) }
     }
 
+    @Test fun aPanelHeaderMayBeOneTextOrTwoOnOneRowAndTheFooterMayBeLeftOut() {
+        // The time at the start of the row and the date at its end are a group of two texts in the header slot, as the panel plugin declares them.
+        val two = JSONObject("""{"layout":"panel","slots":{"header":{"children":[{"type":"text","value":"{{time}}","style":"title"},{"type":"text","value":"{{date}}","style":"title"}]},"quick":{"children":[{"type":"toggle","icon":"wifi","label":"Wi-Fi","on":"{{wifi.on}}","tap":"wifi","hold":"wifi.hold"}]}}}""")
+        PluginSchema.validateView(two, 8)
+        PluginSchema.validateView(JSONObject("""{"layout":"panel","slots":{"header":{"type":"text","value":"{{header}}","style":"title"}}}"""), 8)
+        // A header holds nothing the schema does not know.
+        rejected { PluginSchema.validateView(JSONObject(two.toString().replace("\"title\"", "\"huge\"")), 8) }
+    }
+
     @Test fun panelUpdatePreviewRequiresApiTenAndUsesOnlyTheFixedTextComponent() {
         val view = JSONObject("""{"layout":"panel","slots":{"update":{"type":"text","value":"已更新到 0.1.5","tap":"updates"}}}""")
         PluginSchema.validateView(view, 10)

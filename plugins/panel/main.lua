@@ -9,10 +9,11 @@ local function t(key, params)
   return tos.i18n.t(key, params)
 end
 
-local function headline()
+-- The header is two texts, the time at the start of the row and the date at its end; before the clock is trusted there is neither.
+local function clockText()
   local now = tos.time.now()
-  if not now then return "" end
-  return tos.time.format(now, "@time") .. "   " .. tos.time.format(now, "@dateLong")
+  if not now then return "", "" end
+  return tos.time.format(now, "@time"), tos.time.format(now, "@dateLong")
 end
 
 local function render()
@@ -22,6 +23,7 @@ local function render()
   local label = wifi.connected and (wifi.ssid or t("wifi.label")) or t("wifi.label")
   local icon = wifi.enabled and "wifi" or "wifi-off"
   local update = tos.update.status().result
+  local time, date = clockText()
   local notice = ""
   if update then
     local detail = update.reason or update.notes or ""
@@ -30,12 +32,12 @@ local function render()
   end
   if modeError then notice = t("mode.failed") end
   tos.state.set({
-    header = headline(),
+    time = time,
+    date = date,
     wifi = { on = wifi.enabled == true, icon = icon, label = label },
     mute = { on = d.muted == true, icon = d.muted and "volume-off" or "volume" },
     redshift = { on = mode == "redshift" },
     sleep = { on = mode == "sleep" },
-    footer = t("network.footer"),
     update = notice,
   })
 end
@@ -72,13 +74,12 @@ tos.on("tap", function(name)
     modeError = not ok
     if open then render() end
   elseif name == "wifi.hold" then
+    -- Tapping the tile switches Wi-Fi; holding it goes to Android's Wi-Fi page, where a network is chosen and a password typed.
     tos.device.openAndroid("wifi")
   elseif name == "redshift.hold" or name == "sleep.hold" then
     tos.settings.open("system", "mode")
   elseif name == "settings" then
     tos.settings.open("system")
-  elseif name == "network" then
-    tos.device.openAndroid("wifi")
   elseif name == "apps" then
     tos.apps.open("launcher")
   elseif name == "updates" then
