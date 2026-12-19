@@ -65,6 +65,7 @@ Design documents are written in Chinese.
 |---|---|
 | Plugin format and `tos.*` API | [docs/06-plugins.md](docs/06-plugins.md) · [schemas](shared/schema/plugin) |
 | Device ↔ server protocol (design; server not implemented yet) | [docs/05-protocol.md](docs/05-protocol.md) |
+| ThinkOS Companion app and Link protocol | [docs/49-companion-plan.md](docs/49-companion-plan.md) · [docs/50-link-protocol.md](docs/50-link-protocol.md) |
 | Architecture | [docs/03-architecture.md](docs/03-architecture.md) |
 | UI and motion spec | [docs/04-ui-spec.md](docs/04-ui-spec.md) |
 | Design decisions (ADR) | [docs/08-decisions.md](docs/08-decisions.md) |
@@ -77,6 +78,7 @@ plugins/    Built-in plugins
 system/     Optional Magisk / Vector modules
 shared/     Schemas, translations, time zone data
 server/     Optional management server (Go, not implemented yet)
+companion/  ThinkOS Companion app (Flutter): phones, desktops, web
 simulator/  Browser-based plugin simulator
 tools/      Development, test and release scripts
 ```

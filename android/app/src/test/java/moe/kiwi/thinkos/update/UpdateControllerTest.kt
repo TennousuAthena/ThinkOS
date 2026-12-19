@@ -73,6 +73,22 @@ class UpdateControllerTest {
         } finally { h.stop() }
     }
 
+    @Test fun companionChecksAdmissionAndVideoOrCastAgainBeforeDownloading() = runBlocking {
+        val harness = Harness(this, policy())
+        try {
+            harness.started()
+            assertFalse(harness.controller.companion(false) { false })
+            assertTrue(harness.controller.companion(false) { true })
+            until { harness.work.checks == 1 && !harness.controller.status.value.busy }
+            for (video in listOf(true, false)) {
+                harness.environment.value = UpdateSession.Environment(Attention.ENGAGED, video, !video)
+                assertFalse(harness.controller.companion(true) { true })
+            }
+            assertEquals(0, harness.work.downloads); assertEquals(0, harness.work.installs)
+            assertFalse(harness.controller.manual(UpdateController.Action.CHECK, -6000))
+        } finally { harness.stop() }
+    }
+
     @Test fun failuresAndOfflineCacheBackOffWithoutPrompts() = runBlocking {
         val h = Harness(this, policy()); try {
             h.started(); h.work.onCheck = { if (checks == 1) throw IOException() else false }

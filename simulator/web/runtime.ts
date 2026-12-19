@@ -311,6 +311,8 @@ export class Runtime {
         this.emit({type:'settingsReset',scope:a,key:b??null});return null;
       }
       case 'settings.open':this.tap(i);if(typeof a!=='string'||a!=='system'&&!this.active.has(a)||b!=null&&(typeof b!=='string'||!/^[-a-z0-9_]{1,64}$/.test(b)))throw Error('unknown settings scope or section');this.emit({type:'navigate',action:'settings',scope:a,section:b});return null;
+      case 'settings.layoutConfigured':this.require(i,'system.settings',15);return this.environment.layoutConfigured===true;
+      case 'settings.resetLayout':this.require(i,'system.settings',15);if(!this.fresh(i.updateTap))return 'tap';this.environment.layoutConfigured=false;return true;
       case 'settings.about':this.require(i,'system.settings',9);this.emit({type:'notice',message:'ThinkOS Simulator · MIT'});return null;
       case 'page.focus':case 'page.release':{
         const page=String(a).replace(new RegExp('^'+i.pkg.id+'\\.'),'');const declared=i.pkg.manifest.pages?.find((p:Obj)=>p.id===page);
@@ -341,6 +343,27 @@ export class Runtime {
       case 'device.canSetLocale':case 'device.canSetTimeZone':case 'device.canPowerOff':this.require(i,'system.device',10);return this.schedule(i,task,async()=>[this.environment.capabilities?.[method==='device.canSetLocale'?'locale':method==='device.canSetTimeZone'?'timeZone':'powerOff']!==false]);
       case 'device.setLocale':case 'device.setTimeZone':case 'device.powerOff':{this.require(i,'system.device',10);const tap=i.onboardingTap;return this.schedule(i,task,async()=>{const capability=method==='device.setLocale'?'locale':method==='device.setTimeZone'?'timeZone':'powerOff';if(!this.fresh(tap)||this.environment.capabilities?.[capability]===false)return [false];if(method==='device.powerOff')this.emit({type:'notice',message:'虚拟设备已关机'});else{if(method==='device.setTimeZone'&&!canonicalZone(a))return [false];this.configure({[method==='device.setLocale'?'locale':'timezone']:a});}return [true];});}
       case 'panel.close':this.require(i,'system.device');this.emit({type:'navigate',action:'back'});return null;
+      case 'link.clients':
+        this.require(i,'system.link',13);
+        if(args.length)throw Error('link.clients takes no arguments');
+        return this.schedule(i,task,async()=>[json({clients:[]})]);
+      case 'link.openPairing':case 'link.remove':case 'link.setEnabled':{
+        this.require(i,'system.link',13);
+        if(method==='link.openPairing' && args.length!==0)throw Error('link.openPairing takes no arguments');
+        if(method==='link.remove' && (args.length!==1 || typeof a!=='string' || a.length!==36))throw Error('invalid client ID');
+        if(method==='link.setEnabled' && (args.length!==1 || typeof a!=='boolean'))throw Error('expected a boolean');
+        const tap=i.updateTap;
+        return this.schedule(i,task,async()=>{
+          if(!this.fresh(tap))return [null,'tap'];
+          if(method==='link.openPairing')return [null,'unavailable'];
+          if(method==='link.remove')return [null,'not_found'];
+          const changed=this.settings['link.enabled']!==a;
+          const result=this.setSettings('system',{'link.enabled':a});
+          if(result.error)return [null,result.error.code];
+          if(changed)queueMicrotask(()=>this.event(null,'link'));
+          return [true];
+        });
+      }
       case 'cast.status':this.require(i,'media');return {name:'ThinkOS Simulator',dlna:false,airplay:false,mirror:false,miracast:false,miracastModule:false,...this.environment.cast};
       case 'onboarding.status':this.require(i,'system.settings',10);return {version:1,active:false,updater:false,greeting_seconds:this.settings['onboarding.greeting_s'],...this.environment.onboarding};
       case 'onboarding.open':this.require(i,'system.settings',10);if(!this.fresh(i.onboardingTap))throw Error('onboarding.open answers a tap');if(!['restart','resume'].includes(a))throw Error('unknown onboarding mode');this.emit({type:'navigate',origin:'onboarding',mode:a,action:'focus',page:'welcome.hello'});return true;

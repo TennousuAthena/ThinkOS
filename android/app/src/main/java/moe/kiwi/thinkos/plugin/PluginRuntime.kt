@@ -64,6 +64,7 @@ class PluginRuntime(
 ) {
     interface Callbacks {
         fun onCatalog(pages: List<PluginPage>, widgets: List<PluginWidget>)
+        fun onRegistryChanged() {}
         fun onState(pluginId: String, state: JSONObject)
         fun onFocus(pageKey: String, live: Boolean, release: Boolean, answersTap: Boolean, backFrom: String? = null)
         fun onTileAnimation(pluginId: String, name: String) {}
@@ -87,6 +88,9 @@ class PluginRuntime(
         /** Read-only, immutable update projection. No network on the plugin thread. */
         fun updateStatus(): Map<String, Any?> = emptyMap()
         fun onOpenUpdates(): Boolean = false
+        fun layoutConfigured(): Boolean = false
+        fun resetLayout() {}
+        fun onLinkManagement(method: String, arg: Any?, reply: (Any?, String?) -> Unit) { reply(null, "unavailable") }
         /** Public settings may request a native prompt, never installation approval. */
         fun onEnableMiracast(): Boolean = false
         /** True means the host explains sleep first and turns the schedule on itself if the person agrees. */
@@ -179,7 +183,7 @@ class PluginRuntime(
             if (closed) { if (continuation.isActive) continuation.resume(false) }
             else callbacks.onPluginConsent(value) { accepted -> if (continuation.isActive) continuation.resume(accepted) }
         } }
-        override fun changed() { event(null, "plugins") }
+        override fun changed() { event(null, "plugins"); callbacks.onRegistryChanged() }
         override fun ready() { worker.post { registryReady = true; cleanupVersions() } }
     }) }
     /** Downloaded plugins start only after the first actual frame, one at a time. */
@@ -204,6 +208,7 @@ class PluginRuntime(
     private val diagnosticCpuNanos = ConcurrentHashMap<String, AtomicLong>()
     /** Immutable copy of every active plugin's translated strings, safe to read from the UI thread. */
     @Volatile private var stringTables = emptyMap<String, StringTable>()
+    fun pageTitle(page: PluginPage, locale: Locale): String = page.titleKey?.let { stringTables[page.pluginId]?.format(it, locale) } ?: page.title
     fun text(pluginId: String, key: String): String? = stringTables[pluginId]?.format(key, Locale.getDefault())
     @Volatile private var imageOwners = emptyMap<String, moe.kiwi.thinkos.image.ImageOwner>()
     internal fun imageOwner(pluginId: String) = imageOwners[pluginId]
@@ -248,15 +253,30 @@ class PluginRuntime(
     }
     private val refreshDev = Runnable { scanDev() }
     private val systemStrings = SystemStrings(app.resources, app.packageName)
+    private val translatedStrings = mutableMapOf<Locale, SystemStrings>()
+    private fun systemText(key: String, locale: Locale): String? {
+        if (locale == Locale.getDefault()) return systemStrings.get(key)
+        val strings = synchronized(translatedStrings) {
+            translatedStrings.getOrPut(locale) {
+                val configuration = android.content.res.Configuration(app.resources.configuration).apply { setLocale(locale) }
+                SystemStrings(app.createConfigurationContext(configuration).resources, app.packageName)
+            }
+        }
+        return strings.get(key)
+    }
     private val labels = Labels(
         system = systemStrings::get,
-        plugin = { id, key, locale, params -> (active[id] ?: pending[id])?.strings?.format(key, locale, params) },
+        localizedSystem = ::systemText,
+        plugin = { id, key, locale, params ->
+            val table = if (Looper.myLooper() == worker.looper) (active[id] ?: pending[id])?.strings else stringTables[id]
+            table?.format(key, locale, params)
+        },
     )
-    private val describer = SettingsDescriber(settings, labels, automaticText = { scope, key ->
+    internal val describer = SettingsDescriber(settings, labels, automaticText = { scope, key ->
         if (scope == SettingsStore.SYSTEM && key == "cast.name") castStatus()["name"] as? String else null
     }) { scope, locale ->
-        if (scope == SettingsStore.SYSTEM) systemStrings.get("setting.system.name") ?: "ThinkOS"
-        else (active[scope] ?: pending[scope])?.let { labels.resolve(scope, it.bundle.manifest.optString("name", scope), locale) } ?: scope
+        if (scope == SettingsStore.SYSTEM) systemText("setting.system.name", locale) ?: "ThinkOS"
+        else labels.resolve(scope, settings.scope(scope)?.name ?: scope, locale)
     }
     private val location = moe.kiwi.thinkos.location.LocationProvider(settings)
     private val systemValues = moe.kiwi.thinkos.settings.SystemValues(settings)
@@ -275,8 +295,10 @@ class PluginRuntime(
         val capability0 = CoreCalls()
         listOf("config", "state.set", "state.get", "data.get", "command.call", "store.get", "store.set", "log", "module").forEach { put(it, capability0) }
         val capability1 = SettingsCalls()
-        listOf("settings.list", "settings.get", "settings.set", "settings.setMany", "settings.reset", "settings.open", "settings.about").forEach { put(it, capability1) }
+        listOf("settings.list", "settings.get", "settings.set", "settings.setMany", "settings.reset", "settings.open", "settings.about", "settings.layoutConfigured", "settings.resetLayout").forEach { put(it, capability1) }
         val updates = UpdateCalls()
+        val companion = LinkCalls()
+        listOf("link.clients", "link.setEnabled", "link.openPairing", "link.remove").forEach { put(it, companion) }
         listOf("update.status", "update.open", "update.check", "update.download", "update.install").forEach { put(it, updates) }
         val registryCalls = RegistryCalls()
         listOf("plugins.catalog", "plugins.installed", "plugins.open", "plugins.install", "plugins.update", "plugins.uninstall", "plugins.setAuto").forEach { put(it, registryCalls) }
@@ -582,6 +604,31 @@ class PluginRuntime(
             }
         }
     }
+    internal val companionRegistry get() = registry
+
+    internal suspend fun companionItems(locale: Locale): List<moe.kiwi.thinkos.link.LinkPluginItem> = withTimeout(5_000L) {
+        suspendCancellableCoroutine { reply ->
+            if (!worker.post {
+                if (reply.isActive) reply.resumeWith(runCatching {
+                    val records = registry.installed(locale).associateBy { it.getValue("id") as String }
+                    (factory.keys + active.keys + records.keys).sorted().map { id ->
+                        val record = records[id]
+                        val bundle = active[id]?.bundle ?: factory[id]
+                        val source = when { record != null -> "registry"; bundle == factory[id] -> "builtin"; else -> "local" }
+                        val title = bundle?.manifest?.optString("name", id) ?: id
+                        val name = if (title.startsWith("@")) active[id]?.strings?.format(title.removePrefix("@"), locale) ?: id else title
+                        val available = (record?.get("available_version") as? String)?.takeIf { record["update"] == true }
+                        val pages = arrayObjects(bundle?.manifest?.optJSONArray("pages")).map { id + "." + it.getString("id") }
+                        moe.kiwi.thinkos.link.LinkPluginItem(id, record?.get("name") as? String ?: name,
+                            record?.get("version") as? String ?: requireNotNull(bundle).version, source, record != null, record?.get("auto") as? Boolean,
+                            pages, if (record == null) arrayValues(bundle?.manifest?.optJSONArray("permissions")).map(Any::toString) else registry.confirmed(id),
+                            available?.let { moe.kiwi.thinkos.link.LinkPluginVersion(it) })
+                    }
+                })
+            }) reply.cancel()
+        }
+    }
+
     fun diagnostics(): List<PluginDiagnostic> = diagnosticSnapshot
     /** Debug receiver only: cumulative worker CPU, including host calls, without private plugin state. */
     fun debugCpuNanos(): Map<String, Long> = if (BuildConfig.DEBUG) diagnosticCpuNanos.mapValues { it.value.get() } else emptyMap()
@@ -836,8 +883,7 @@ class PluginRuntime(
 
     private inner class SettingsCalls : HostCapability {
         private fun beforeWrite(scope: String, values: Map<String, Any>) {
-            if (scope == SettingsStore.SYSTEM && values[SystemSettings.Keys.CAST_MIRACAST] == true &&
-                settings.get(scope, SystemSettings.Keys.CAST_MIRACAST) != true && !callbacks.onEnableMiracast())
+            if (SystemSettings.needsMiracastCheck(settings, scope, values) && !callbacks.onEnableMiracast())
                 throw SettingError("feature_pending", message = app.getString(moe.kiwi.thinkos.R.string.feature_module_checking))
             // Refused without a message: the native screen that follows says everything.
             if (scope == SettingsStore.SYSTEM && moe.kiwi.thinkos.core.SleepIntro.beforeSchedule(values[SystemSettings.Keys.SLEEP_ENABLED],
@@ -850,6 +896,13 @@ class PluginRuntime(
             fun arg(index: Int) = args.getOrNull(index)
             fun number(index: Int) = (arg(index) as Number).toDouble()
             return when (method) {
+                "settings.layoutConfigured", "settings.resetLayout" -> {
+                    requireSettingsAdmin(instance)
+                    require(bundle.manifest.getInt("api") >= 15 && args.isEmpty())
+                    if (method == "settings.layoutConfigured") callbacks.layoutConfigured()
+                    else if (!PluginUpdatePolicy.fresh(instance.updateTapElapsed, SystemClock.elapsedRealtime(), TAP_ANSWER_MILLIS)) "tap"
+                    else { callbacks.resetLayout(); true }
+                }
                 "settings.list" -> { requireSettingsAdmin(instance); describer.list(Locale.getDefault()) }
                 "settings.get" -> { requireSettingsAdmin(instance); describer.describe(arg(0) as String, Locale.getDefault()) }
                 "settings.set" -> {
@@ -933,6 +986,28 @@ class PluginRuntime(
                 catch (error: Exception) { task.finish(null, (error.message ?: "unavailable").take(160)) }
             }
             task.onCancel { job.cancel() }
+            return null
+        }
+    }
+
+    private inner class LinkCalls : HostCapability {
+        override fun call(instance: Instance, method: String, args: Array<Any?>, taskId: Int): Any? {
+            require(instance.bundle.manifest.getInt("api") >= 13) { "link requires API 13" }
+            requireSystem(instance, "system.link")
+            val arg = when (method) {
+                "link.setEnabled" -> args.single() as Boolean
+                "link.remove" -> (args.single() as String).also { require(it.length == 36) }
+                else -> { require(args.isEmpty()); null }
+            }
+            require(taskId != 0 && instance.awaits.size < 8 && (active.values + pending.values).sumOf { it.awaits.size } < 32)
+            val tap = instance.updateTapElapsed
+            val job = CapabilityAwait({ !closed && instance.mediaLive.get() }) { values -> worker.post { resume(instance, taskId, values) } }
+            instance.awaits[taskId] = job
+            main.post {
+                if (!job.live()) return@post
+                if (method != "link.clients" && !PluginUpdatePolicy.fresh(tap, SystemClock.elapsedRealtime(), TAP_ANSWER_MILLIS)) job.finish(null, "tap")
+                else callbacks.onLinkManagement(method, arg) { value, error -> job.finish(value, error) }
+            }
             return null
         }
     }
@@ -1494,6 +1569,9 @@ class PluginRuntime(
 
     private fun publishCatalog() {
         if (loading) return
+        linkCommands = active.values.filter { !it.disabled && it.lua != null }.flatMap { instance ->
+            instance.publicCommands.keys.map { "plugin." + instance.bundle.id + "." + it }
+        }.sorted()
         val pages = active.values.flatMap { instance ->
             pagesForCatalog(instance.pages, hasScript = instance.bundle.manifest.has("main"), scriptRunning = instance.lua != null, disabled = instance.disabled)
                 // System roles require actual factory grants, never just a declaration.
@@ -1628,13 +1706,31 @@ class PluginRuntime(
     }
     private fun callCommand(caller: Instance, target: String, args: Any?): Map<String, Any> {
         if (target !in caller.calls) return mapOf("error" to "undeclared")
+        return dispatchPublic(target, args, "plugin", caller.bundle.id)
+    }
+
+    @Volatile var linkCommands: List<String> = emptyList(); private set
+    fun linkCommand(target: String, args: JSONObject, client: String) {
+        val job = java.util.concurrent.FutureTask { dispatchPublic(target, JsonDocument.toHost(args), "link", client) }
+        worker.post(job)
+        val result = try { job.get(2, java.util.concurrent.TimeUnit.SECONDS) }
+        catch (timeout: java.util.concurrent.TimeoutException) { job.cancel(false); throw moe.kiwi.thinkos.link.LinkFault(503, "unavailable") }
+        when (result["error"]) {
+            null -> Unit
+            "cooldown" -> throw moe.kiwi.thinkos.link.LinkFault(429, "cooldown")
+            "too_large" -> throw moe.kiwi.thinkos.link.LinkFault(413, "too_large")
+            else -> throw moe.kiwi.thinkos.link.LinkFault(404, "unknown_target")
+        }
+    }
+
+    private fun dispatchPublic(target: String, args: Any?, source: String, origin: String): Map<String, Any> {
         val provider = active[target.substringBefore('.')]?.takeUnless { it.disabled || it.lua == null } ?: return mapOf("error" to "unavailable")
         val command = target.substringAfter('.')
         val cooldown = provider.publicCommands[command] ?: return mapOf("error" to "not_public")
         val encoded = JsonDocument.fromHost(args)
         if (PublicData.encode(encoded).toByteArray(Charsets.UTF_8).size > PublicData.MAX_COMMAND_ARGS) return mapOf("error" to "too_large")
         if (!provider.commandGate.allow(command, SystemClock.elapsedRealtime(), cooldown)) return mapOf("error" to "cooldown")
-        val delivered = arrayOf<Any?>(command, JsonDocument.toHost(encoded), "plugin", caller.bundle.id)
+        val delivered = arrayOf<Any?>(command, JsonDocument.toHost(encoded), source, origin)
         // Never re-enter another plugin from inside this one's slice; its own budget applies.
         worker.post { execute(provider) { it.dispatch("command", delivered) } }
         return mapOf("ok" to true)

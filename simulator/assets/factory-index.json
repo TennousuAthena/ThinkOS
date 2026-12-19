@@ -3,7 +3,7 @@
   "plugins": [
     {
       "id": "aero",
-      "digest": "22cba905f53abf9afd8c3d6c5983a417a023812c1b5e54c881f0dd6429713b29"
+      "digest": "03ae9a9bbede47fe07ddb172148ef9d7815cf1889c12ce5d342bc4f65687215d"
     },
     {
       "id": "apps",
@@ -15,11 +15,11 @@
     },
     {
       "id": "clock",
-      "digest": "668286fb25acb9e67e75184da86e7f159efa2b88473f28d749a763ad149e2b6d"
+      "digest": "1c59541b07c96e00909ec5ef9d4537ecd1d303114916a0e40688a1c479003599"
     },
     {
       "id": "gallery",
-      "digest": "9304daa31102d25c97c931196810345049275ce276bb193fff98e288ed8d2248"
+      "digest": "5c8efebba327bcaca61f406d17754a71d432b1d5530dbb991ccf63d2ab63fbf3"
     },
     {
       "id": "home",
@@ -39,7 +39,7 @@
     },
     {
       "id": "player",
-      "digest": "5b59d12eed192cdfe24ec6c21b71d6d86088051326e2e51ec1d77f444d50d709"
+      "digest": "ac346779d2537493b771028d418826d16f277f5c30b4abd3a36b475e816339fd"
     },
     {
       "id": "radio",
@@ -47,11 +47,11 @@
     },
     {
       "id": "settings",
-      "digest": "f57dfc995965689a37796814d486546090ed28f422c1d59cbd821fc0643c0079"
+      "digest": "970e3f8e2d528feb121f8432f359bfdfa32dbb973a0be19b2212d84bc9e2462f"
     },
     {
       "id": "tiles",
-      "digest": "c06747fea49988320956b9ac997936c26c96741fb14714d5721e956e02b6a458"
+      "digest": "22f7ce7a189b27f84bafb5dbf298edd7621970e5706f55b0cc50913ea464fb89"
     },
     {
       "id": "weather",
@@ -59,7 +59,7 @@
     },
     {
       "id": "welcome",
-      "digest": "d89d6078e9c6a576709e3cfaf07278b77e51090af236454f1c235932d443c7f3"
+      "digest": "9a9cd34c6719eb8cac1588ddd4b44d377b787e2ba1210ab49b7b591955e043f1"
     }
   ]
 }

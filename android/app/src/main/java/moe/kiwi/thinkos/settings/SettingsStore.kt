@@ -62,6 +62,8 @@ class SettingsStore(
     private var rejected = emptyList<RejectedSetting>()
     private var writePending = false
     private var revisionValue = 0L
+    private val scopeVersions = mutableMapOf<String, Long>()
+    private val revisionEpoch by lazy { java.util.UUID.randomUUID().toString() }
 
     init {
         server = load("server.json")
@@ -80,12 +82,12 @@ class SettingsStore(
     @Synchronized fun register(scope: SettingsScope) {
         if (scope.related.isNotEmpty()) SettingDeclarations.related(scope.related,
             scopes[SYSTEM]?.visibleFields.orEmpty().filter { !it.secret }.map { it.key }.toSet())
-        advanceRevision()
+        advanceRevision(scope.id)
         scopes[scope.id] = scope
         if (scope.id == SYSTEM && hasModeSettings()) migrateNightSetting()
     }
     @Synchronized fun unregister(id: String) {
-        if (scopes.containsKey(id)) { advanceRevision(); scopes.remove(id) }
+        if (scopes.remove(id) != null) { advanceRevision(); scopeVersions.remove(id) }
     }
     @Synchronized fun scope(id: String): SettingsScope? = scopes[id]
     @Synchronized fun scopes(): List<SettingsScope> = scopes.values.toList()
@@ -94,8 +96,20 @@ class SettingsStore(
      * A successful same-value edit is a newer intent too. Never persisted. */
     @Synchronized fun revision(): Long = revisionValue
 
+    @Synchronized fun scopeRevision(id: String): String {
+        val definition = scopes.getValue(id)
+        val own = scopeVersions.getValue(id)
+        val version = if (definition.related.isEmpty()) own else maxOf(own, scopeVersions.getValue(SYSTEM))
+        return revisionEpoch + "-" + version.toString(36)
+    }
+
+    @Synchronized fun validate(scope: String, key: String, value: Any?): Any = field(scope, key).validate(value, sources)
+
     /** All callers hold this store's monitor. Rejected validation/guards do not advance it. */
-    private fun advanceRevision() { revisionValue = Math.addExact(revisionValue, 1L) }
+    private fun advanceRevision(scope: String? = null) {
+        revisionValue = Math.addExact(revisionValue, 1L)
+        if (scope != null) scopeVersions[scope] = revisionValue
+    }
 
     // ---- reading -------------------------------------------------------------------------
 
@@ -169,6 +183,16 @@ class SettingsStore(
     }
 
     /** Validate a compound edit before writing any part of it; listeners see one coherent snapshot. */
+    @Synchronized fun validateMany(scope: String, values: Map<String, Any?>): Map<String, Any> {
+        val changed = values.mapValues { (key, value) -> field(scope, key).validate(value, sources) }
+        val definition = scopes.getValue(scope)
+        for ((low, high) in definition.constraints) {
+            if (low !in changed && high !in changed) continue
+            checkPair(definition, low, high, changed[low] ?: get(scope, low), changed[high] ?: get(scope, high), low in changed)
+        }
+        return changed
+    }
+
     fun setMany(scope: String, values: Map<String, Any?>, beforeWrite: ((Map<String, Any>) -> Unit)? = null): Map<String, Any> {
         if (values.isEmpty()) return emptyMap()
         if (scope == SYSTEM && SystemSettings.Keys.THEME_NIGHT in values && synchronized(this) { hasModeSettings() }) {
@@ -182,16 +206,11 @@ class SettingsStore(
         }
         val changed: Map<String, Any>
         synchronized(this) {
-            changed = values.mapValues { (key, value) -> field(scope, key).validate(value, sources) }
-            val definition = scopes.getValue(scope)
-            for ((low, high) in definition.constraints) {
-                if (low !in changed && high !in changed) continue
-                checkPair(definition, low, high, changed[low] ?: get(scope, low), changed[high] ?: get(scope, high), low in changed)
-            }
+            changed = validateMany(scope, values)
             // A public UI write may require native confirmation. Validation and
             // compound constraints finish first; refusal leaves every key unchanged.
             beforeWrite?.invoke(changed)
-            advanceRevision()
+            advanceRevision(scope)
             val layer = local.optJSONObject(scope) ?: JSONObject().also { local.put(scope, it) }
             for ((key, value) in changed) {
                 val field = field(scope, key)
@@ -211,16 +230,20 @@ class SettingsStore(
             reset(scope, SystemSettings.Keys.REDSHIFT_TRIGGER, beforeWrite)
             return
         }
+        resetKeys(scope, key?.let(::setOf), beforeWrite)
+    }
+
+    fun resetKeys(scope: String, selected: Set<String>?, beforeWrite: ((Map<String, Any>) -> Unit)? = null) {
         val keys: Set<String>
         synchronized(this) {
             val layer = local.optJSONObject(scope) ?: return
+            keys = layer.keys().asSequence().filter { selected == null || it in selected }.toSet()
             val definition = scopes.getValue(scope)
             for ((first, second) in definition.constraints) {
-                if (key != null && key != first && key != second) continue
-                fun afterReset(name: String): Any = if (key == null || key == name) stored(server, scope, field(scope, name)) ?: field(scope, name).default else get(scope, name)
-                checkPair(definition, first, second, afterReset(first), afterReset(second), key == first)
+                if (first !in keys && second !in keys) continue
+                fun afterReset(name: String): Any = if (name in keys) stored(server, scope, field(scope, name)) ?: field(scope, name).default else get(scope, name)
+                checkPair(definition, first, second, afterReset(first), afterReset(second), first in keys)
             }
-            keys = if (key == null) layer.keys().asSequence().toSet() else setOf(key).filter { layer.has(it) }.toSet()
             // Clearing a local false can reveal a delivered true. Inspect the
             // actual post-reset values before removing any part of this scope.
             // Retired local keys still clear/notify normally; they have no current
@@ -228,8 +251,9 @@ class SettingsStore(
             if (keys.isNotEmpty()) beforeWrite?.invoke(keys.filter { it in scopes.getValue(scope).fields }.associateWith { name ->
                 stored(server, scope, field(scope, name)) ?: field(scope, name).default
             })
-            if (keys.isNotEmpty()) advanceRevision()
-            if (key == null) local.remove(scope) else { layer.remove(key); if (layer.length() == 0) local.remove(scope) }
+            if (keys.isNotEmpty()) advanceRevision(scope)
+            for (name in keys) layer.remove(name)
+            if (layer.length() == 0) local.remove(scope)
             if (keys.isNotEmpty()) markDirty()
         }
         if (keys.isNotEmpty()) notifyChanged(scope, keys)
@@ -239,6 +263,7 @@ class SettingsStore(
         val before = synchronized(this) {
             val scopesWithEdits = local.keys().asSequence().associateWith { id -> local.getJSONObject(id).keys().asSequence().toSet() }
             advanceRevision()
+            scopesWithEdits.keys.filter(scopes::containsKey).forEach { scopeVersions[it] = revisionValue }
             local = JSONObject()
             markDirty()
             scopesWithEdits
@@ -316,6 +341,7 @@ class SettingsStore(
                 previous?.keys()?.forEach { key -> if (!incoming.has(key)) changes.getOrPut(id) { linkedSetOf() } += key }
             }
             server = next
+            changes.keys.filter(scopes::containsKey).forEach { scopeVersions[it] = revisionValue }
             rejected = problems
             markDirty()
         }
@@ -344,8 +370,8 @@ class SettingsStore(
         val type = definition.fields.getValue(low).type
         if (!violatesConstraint(type, first, second)) return
         val other = if (lowChanged) high else low
-        if (type == FieldType.TIME) throw SettingError("time_window", mapOf("key" to other), "start and end must differ")
-        throw SettingError("order", mapOf("key" to other, "below" to lowChanged),
+        if (type == FieldType.TIME) throw SettingError("time_window", mapOf("key" to other, "first" to low, "second" to high), "start and end must differ")
+        throw SettingError("order", mapOf("key" to other, "below" to lowChanged, "first" to low, "second" to high),
             if (lowChanged) "must be below $high" else "must be above $low")
     }
 

@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "Связанные устройства",
+  "setting_link_enabled": "Разрешить подключения",
+  "setting_link_port": "Порт",
+  "setting_link_storage_reserve_mb": "Резерв места",
+  "link_pair": "Подключить",
+  "link_cancel": "Отмена",
+  "link_paired": "Связанные",
   "app_name": "ThinkOS",
   "service_channel": "Устройство работает",
   "service_title": "ThinkOS работает",
@@ -397,5 +404,19 @@
   "feature_module_changed": "Содержимое обновления изменилось",
   "feature_module_apk": "ThinkOS %1$s (%2$s)",
   "feature_module_apk_unchanged": "Сохранить текущее приложение",
-  "feature_module_checking": "Проверка системных компонентов"
+  "feature_module_checking": "Проверка системных компонентов",
+  "setting_localsend_enabled": "LocalSend",
+  "setting_localsend_enabled_warn": "Любой в этой сети может попросить отправить файлы",
+  "setting_localsend_port": "Порт LocalSend",
+  "localsend_accept": "Принять",
+  "localsend_decline": "Отклонить",
+  "localsend_cancel": "Отмена",
+  "localsend_received": "Получено файлов: {1}",
+  "localsend_count": "Файлов: {1}",
+  "localsend_more": "ещё {1}",
+  "localsend_skipped": "Не поддерживается: {1}",
+  "localsend_nothing": "Пустой или больше 4 GB",
+  "localsend_no_space": "Недостаточно места",
+  "localsend_timeout": "Нет ответа, отклонено",
+  "localsend_not_front": "ThinkOS не на переднем плане, отклонено"
 }

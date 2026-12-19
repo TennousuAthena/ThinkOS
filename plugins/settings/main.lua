@@ -174,6 +174,16 @@ render = function()
     elseif advanced then
       link(fields, "level:advanced", t("advanced"))
     end
+    if node.scope == "system" and node.section == "link" and not node.advanced then
+      link(fields, "action:linkPair", t("link.pair"))
+      local clients = tos.link.clients() or {}
+      if identity(current()) ~= identity(node) then return end
+      for _, client in ipairs(clients) do
+        link(fields, "link-remove:" .. client.clientId, client.name, nil, t("link.remove"))
+        fields[#fields].group = t("link.paired")
+        fields[#fields].display = client.platform
+      end
+    end
     if node.scope == "system" and node.section == "system" and not node.advanced then
       link(fields, "action:about", t("about"))
       local result = update and type(update.result) == "table" and update.result or nil
@@ -183,6 +193,7 @@ render = function()
       fields[#fields].display = componentSummary(update and update.inventory)
       link(fields, "action:hub", t("hub"))
       link(fields, "action:android", t("android"))
+      if tos.settings.layoutConfigured() then link(fields, "action:resetLayout", t("layout.reset"), nil, t("layout.confirm")) end
       link(fields, "action:onboarding", t("onboarding.restart"))
       -- With the power guard module a clean power off exists; the native dialog asks first.
       if powerOff then link(fields, "action:poweroff", t("poweroff"), nil, t("poweroff.confirm")) end
@@ -264,10 +275,16 @@ tos.on("locale", function()
 end)
 tos.on("update", function() if current().scope == "system" and current().section == "system" then render() end end)
 tos.on("device", function() if asking then asking = false; render() end end)
+tos.on("link", function() if current().section == "link" or current().section == "system" then render() end end)
 tos.on("data", function(alias) if alias == "onboarding" then render() end end)
 
 tos.on("form.change", function(key, value)
   asking = false
+  if key == "action:resetLayout" then tos.settings.resetLayout(); render(); return end
+  if key == "action:linkPair" then tos.link.openPairing(); return end
+  if key == "link.enabled" then tos.link.setEnabled(value); render(); return end
+  local remove = key:match("^link%-remove:(.+)$")
+  if remove then tos.link.remove(remove); render(); return end
   if key == "action:onboarding" then tos.onboarding.open("restart"); return end
   if key == "action:completeSetup" then tos.onboarding.open("resume"); return end
   if key == "action:about" then tos.settings.about(); return end

@@ -6,6 +6,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import moe.kiwi.thinkos.core.DeckLayout
+import moe.kiwi.thinkos.link.LinkDeckDefaults
+import moe.kiwi.thinkos.link.LinkDeckEvent
+import moe.kiwi.thinkos.link.LinkDeckRoles
+import moe.kiwi.thinkos.link.LinkFault
+import moe.kiwi.thinkos.link.LinkPluginConsent
+import moe.kiwi.thinkos.link.LinkPluginJobs
 import moe.kiwi.thinkos.settings.SettingsPersistence
 import moe.kiwi.thinkos.settings.SettingsStore
 import moe.kiwi.thinkos.settings.SystemSettings
@@ -23,6 +30,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -30,16 +38,32 @@ class RegistryRepositoryTest {
     @get:Rule val temporary = TemporaryFolder()
     private val fixture = UpdateFixture()
     private val id = "probe"
-    private data class Package(val version: String, val digest: String, val index: JSONObject, val blob: ByteArray,
-                               val sha: String, val pluginId: String, val permissions: List<String>)
-    private fun pack(version: String, pluginId: String = id, permissions: List<String> = emptyList()): Package {
-        val blob = JSONObject().put("id", pluginId).put("name", "Probe").put("version", version)
-            .put("api", PluginSchema.API).put("permissions", JSONArray(permissions)).toString().toByteArray()
-        val sha = RegistryPolicy.hash(blob)
-        val digest = RegistryPolicy.hash("manifest.json\u0000$sha\n".toByteArray())
+    private data class Package(val version: String, val digest: String, val index: JSONObject, val contents: Map<String, ByteArray>,
+                               val pluginId: String, val permissions: List<String>) {
+        val blob get() = contents.getValue("manifest.json")
+        val sha get() = RegistryPolicy.hash(blob)
+    }
+    private fun pack(version: String, pluginId: String = id, permissions: List<String> = emptyList(), pageView: JSONObject? = null): Package {
+        val manifest = JSONObject().put("id", pluginId).put("name", "Probe").put("version", version)
+            .put("api", PluginSchema.API).put("permissions", JSONArray(permissions))
+        val contents = sortedMapOf<String, ByteArray>()
+        if (pageView != null) {
+            manifest.put("pages", JSONArray().put(JSONObject().put("id", "main").put("view", "views/main.json").put("title", "Probe")))
+            contents["views/main.json"] = pageView.toString().toByteArray()
+        }
+        contents["manifest.json"] = manifest.toString().toByteArray()
+        val files = JSONArray()
+        val canonical = buildString {
+            for ((path, bytes) in contents) {
+                val hash = RegistryPolicy.hash(bytes)
+                files.put(JSONObject().put("path", path).put("sha256", hash).put("size", bytes.size))
+                append(path).append('\u0000').append(hash).append('\n')
+            }
+        }
+        val digest = RegistryPolicy.hash(canonical.toByteArray())
         val index = JSONObject().put("id", pluginId).put("version", version).put("digest", digest)
-            .put("files", JSONArray().put(JSONObject().put("path", "manifest.json").put("sha256", sha).put("size", blob.size)))
-        return Package(version, digest, index, blob, sha, pluginId, permissions)
+            .put("files", files)
+        return Package(version, digest, index, contents, pluginId, permissions)
     }
     private val old = pack("1.0.0")
     private val next = pack("1.1.0")
@@ -55,7 +79,7 @@ class RegistryRepositoryTest {
     private fun catalog(base: String = "http://127.0.0.1/", seq: Long = 1, revoked: List<JSONObject> = emptyList(), pkg: Package = next): JSONObject {
         val why = JSONObject().also { value -> pkg.permissions.forEach { value.put(it, JSONObject().put("en", "Read fixture data")) } }
         val release = JSONObject().put("version", pkg.version).put("commit", "a".repeat(40)).put("digest", pkg.digest)
-            .put("api", PluginSchema.API).put("size", pkg.blob.size).put("permissions", JSONArray(pkg.permissions)).put("why", why).put("apps", JSONArray())
+            .put("api", PluginSchema.API).put("size", pkg.contents.values.sumOf { it.size }).put("permissions", JSONArray(pkg.permissions)).put("why", why).put("apps", JSONArray())
         val plugin = JSONObject().put("id", pkg.pluginId).put("tier", "reviewed").put("name", JSONObject().put("en", "Probe"))
             .put("summary", JSONObject().put("en", "Test")).put("author", "ThinkOS tests").put("repo", "thinkos-tests/${pkg.pluginId}")
             .put("license", "MIT").put("tags", JSONArray()).put("releases", JSONArray().put(release))
@@ -134,7 +158,12 @@ class RegistryRepositoryTest {
         val prepared = CopyOnWriteArrayList<String>()
         val consents = CopyOnWriteArrayList<RegistryConsent>()
         var onConsent: suspend (RegistryConsent) -> Boolean = { true }
+        var activeChanged: (String?) -> Unit = {}
         @Volatile var activeDigest: String? = null
+            set(value) {
+                field = value
+                activeChanged(value)
+            }
         @Volatile var busy = false
         override fun prepare(index: PluginFiles.Index, blobs: Map<String, File>, record: JSONObject): File {
             prepared += index.digest
@@ -172,7 +201,10 @@ class RegistryRepositoryTest {
                                   block: suspend (RegistryRepository, RepositoryHost, UpdateTestOrigin, MutableMap<String, ByteArray>) -> Unit) {
         val files = ConcurrentHashMap<String, ByteArray>()
         files["/registry/files/${pkg.digest}.json"] = pkg.index.toString().toByteArray()
-        files["/blobs/${pkg.sha.take(2)}/${pkg.sha}"] = pkg.blob
+        for (bytes in pkg.contents.values) {
+            val hash = RegistryPolicy.hash(bytes)
+            files["/blobs/${hash.take(2)}/$hash"] = bytes
+        }
         UpdateTestOrigin { exchange ->
             val bytes = files[exchange.requestURI.path]
             UpdateTestOrigin.reply(exchange, bytes ?: byteArrayOf(), if (bytes == null) 404 else 200)
@@ -234,6 +266,59 @@ class RegistryRepositoryTest {
         assertEquals(0, state.getJSONArray("blocked").length())
     }
 
+    @Test(timeout = 15_000) fun registryInstallAndRemovalPreserveDeckRevisionAndEmitNoDeckEvent() = runBlocking<Unit> {
+        val environment = FilesEnvironment(temporary.newFolder(), fixture.keys())
+        val pkg = pack("1.0.0", pageView = JSONObject("""{"template":"glance","children":[{"type":"text","value":"Probe"}]}"""))
+        val home = PluginPage("home", "main", "Home", JSONObject(), roles = listOf("home", "ambient"))
+        val clock = PluginPage("clock", "face", "Clock", JSONObject(), roles = listOf("ambient", "sleep"))
+        val builtins = listOf(home, clock)
+        val defaults = LinkDeckDefaults(builtins.map { it.key }, LinkDeckRoles(home.key, home.key, clock.key))
+        val events = mutableListOf<LinkDeckEvent>()
+        lateinit var deck: DeckLayout
+        deck = DeckLayout(environment.filesDir.resolve("deck.json"), defaults, { page, _ -> page.title }) {
+            events += LinkDeckEvent("deck", deck.tag(false))
+        }
+        deck.catalog(builtins)
+        val configured = JSONObject().put("order", JSONArray().put(clock.key)).put("roles", JSONObject().put("ambient", clock.key))
+        val before = deck.modify("PUT", "\"${deck.revision}\"", configured, Locale.ENGLISH, false)
+        assertEquals(LinkDeckEvent("deck", before.rev), events.last())
+        events.clear()
+
+        withOffer(pkg, environment) { repository, host, _, _ ->
+            host.activeChanged = { digest ->
+                val appPages = if (digest == null) emptyList() else {
+                    val directory = environment.filesDir.resolve("plugins/$id/${pkg.version}-$digest")
+                    val manifest = JSONObject(directory.resolve("manifest.json").readText())
+                    RegistryPolicy.objects(manifest.getJSONArray("pages")).map { declaration ->
+                        val view = JSONObject(directory.resolve(declaration.getString("view")).readText())
+                        PluginPage(id, declaration.getString("id"), declaration.getString("title"), view, app = true)
+                    }
+                }
+                deck.catalog(builtins + appPages)
+            }
+            val consent = LinkPluginConsent("a".repeat(40), emptyList(), "thinkos-tests/$id", "reviewed")
+            val remote = RegistryRepository.RemoteInstall(Locale.ENGLISH) { offer, required -> LinkPluginJobs.authorize(consent, offer, required) }
+            val withApp = JSONObject().put("order", JSONArray().put("$id.main"))
+            fun assertDeck(reason: String) {
+                val invalid = assertThrows(LinkFault::class.java) { deck.validate(withApp) }
+                assertEquals(reason, invalid.problems!!.single().reason)
+                assertEquals(before, deck.describe(Locale.ENGLISH, false))
+                assertTrue("Unexpected deck events: $events", events.isEmpty())
+            }
+
+            assertTrue(repository.mutate("install", id, remote = remote))
+            assertEquals(id, repository.installed().single()["id"])
+            assertDeck("not_navigable")
+            assertTrue(repository.mutate("uninstall", id, registryOnly = true))
+            assertTrue(repository.installed().isEmpty())
+            assertDeck("unknown_page")
+
+            deck.catalog(builtins + PluginPage("local", "main", "Local", JSONObject()))
+            assertNotEquals(before.rev, deck.revision)
+            assertEquals(listOf(LinkDeckEvent("deck", deck.revision)), events)
+        }
+    }
+
     @Test(timeout = 10_000) fun theRealTrialWaitRemainsProvisionalAt599999AndPromotesAt600000VirtualMillis() = runBlocking<Unit> {
         val clock = TestClock()
         val environment = FilesEnvironment(temporary.newFolder(), fixture.keys(), clock).also { it.seed(state(record(old))) }
@@ -280,6 +365,45 @@ class RegistryRepositoryTest {
             assertEquals(true, repository.catalog(emptyMap<String, Any>())["expired"])
             assertEquals(requests, source.hits.size)
             assertArrayEquals(before, stateFile.readBytes())
+        }
+    }
+
+    @Test(timeout = 15_000) fun companionConsentIsScopedToOneSignedOfferAndNeverOpensTheNativeDialog() = runBlocking<Unit> {
+        val requested = pack("1.1.0", permissions = listOf("network"))
+        for (update in listOf(false, true)) {
+            val baseline = if (update) environment(record(old)) else FilesEnvironment(temporary.newFolder(), fixture.keys())
+            withOffer(requested, baseline) { repository, host, _, _ ->
+                host.onConsent = { false }
+                suspend fun attempt(consent: moe.kiwi.thinkos.link.LinkPluginConsent?) = repository.mutate(
+                    if (update) "update" else "install", id, remote = RegistryRepository.RemoteInstall(java.util.Locale.ENGLISH) { offer, required ->
+                        moe.kiwi.thinkos.link.LinkPluginJobs.authorize(consent, offer, required)
+                    })
+                val missing = runCatching { attempt(null) }.exceptionOrNull() as moe.kiwi.thinkos.link.LinkFault
+                assertEquals(428, missing.status)
+                assertEquals("consent_required", missing.code)
+                val offer = missing.offer!!
+                val commit = offer.getString("commit")
+                val actual = moe.kiwi.thinkos.link.LinkPluginConsent(commit, listOf("network"), offer.getString("repo"), offer.getString("tier"))
+                for (stale in listOf(
+                    actual.copy(repo = actual.repo + "x"),
+                    actual.copy(commit = "b" + commit.drop(1)),
+                    actual.copy(tier = actual.tier.replaceFirstChar(Char::uppercaseChar)),
+                    actual.copy(permissions = listOf("Network")),
+                    actual.copy(permissions = emptyList()),
+                    actual.copy(permissions = listOf("network", "network")),
+                    actual.copy(tier = "official"),
+                )) {
+                    val fault = runCatching { attempt(stale) }.exceptionOrNull() as moe.kiwi.thinkos.link.LinkFault
+                    assertEquals(409, fault.status)
+                    assertEquals("consent_mismatch", fault.code)
+                    assertEquals(offer.toString(), fault.offer.toString())
+                }
+                assertTrue(host.consents.isEmpty()); assertTrue(host.prepared.isEmpty())
+                assertEquals("cancelled", runCatching { repository.mutate("install", id) }.exceptionOrNull()?.message)
+                assertEquals(1, host.consents.size)
+                assertTrue(attempt(actual))
+                assertEquals(1, host.consents.size); assertEquals(listOf(requested.digest), host.activated)
+            }
         }
     }
 

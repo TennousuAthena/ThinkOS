@@ -136,13 +136,15 @@ class StringTable private constructor(
  */
 class Labels(
     private val system: (String) -> String?,
+    private val localizedSystem: ((String, Locale) -> String?)?,
     private val plugin: (pluginId: String, key: String, locale: Locale, params: Map<String, Any?>) -> String?,
 ) {
+    constructor(system: (String) -> String?, plugin: (String, String, Locale, Map<String, Any?>) -> String?) : this(system, null, plugin)
     fun resolve(scope: String, text: String, locale: Locale = Locale.getDefault(), params: Map<String, Any?> = emptyMap()): String = when {
         text.startsWith("@@") -> text.substring(1)
         text.startsWith("@") -> {
             val key = text.substring(1)
-            (if (scope == "system") system(key) else plugin(scope, key, locale, params)) ?: key      // a missing string shows its key
+            (if (scope == "system") localizedSystem?.invoke(key, locale) ?: system(key) else plugin(scope, key, locale, params)) ?: key
         }
         else -> text
     }

@@ -2,6 +2,7 @@
 
 > 本仓库同时承载 **设备端 OS（Android）**、**Server 端管理服务（Go）**、**插件**，以及它们共享的**契约**。
 > 目标：一个仓库、两条构建链路、一份契约。设备可以脱离 Server 独立构建、独立运行（ADR-015）。
+> 2026-11-25（ADR-050）：新增 ThinkOS 伙伴 `companion/`（Flutter）；Server 暂缓。
 
 ## 1. 顶层目录
 
@@ -25,7 +26,11 @@ ThinkOS/
 │           ├── java/moe/kiwi/thinkos/…   # 包名 moe.kiwi.thinkos
 │           └── res/…
 │
-├── server/                   # 【产物 2】Server 端下发与管理服务（Go，可选）
+├── companion/                # ThinkOS 伙伴（Flutter，ADR-050）：手机、电脑、网页，经 Link 协议直连设备
+│   ├── app/                  # Flutter 应用
+│   └── packages/thinkos_link/ # 纯 Dart 核心：发现、配对、协议、传输
+│
+├── server/                   # 【产物 2】Server 端下发与管理服务（Go，可选；暂缓，ADR-050）
 │   ├── go.mod
 │   ├── config.example.toml
 │   ├── cmd/thinkos-server/main.go

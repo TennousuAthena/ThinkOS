@@ -3,7 +3,7 @@
 
     tools/media/gen_samples.sh && python3 tools/tests/cast_dlna_device.py
 
-The test switches `cast.enabled` on in the settings file (and puts the file back byte for byte), then talks SSDP and
+The test switches casting on through the settings API, restores the original overrides, and talks SSDP and
 UPnP/SOAP to the device over the network: search, description, push an address, play, pause, seek, volume, stop, being
 taken over, being switched off. The media comes from tools/media/serve.py through `adb reverse` (the debug build lets a
 cast point at the loopback address for exactly this). Multicast discovery needs a sender on the device's own subnet, so
@@ -59,12 +59,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', default=os.environ.get('ANDROID_SERIAL', 'HUA0BWUT'))
     parser.add_argument('--samples', type=Path, default=Path('/tmp/thinkos-media-samples'))
-    parser.add_argument('--keep-muted', action='store_true', help='Require media volume0 and omit nonzero session-volume/mute changes')
+    parser.add_argument('--keep-muted', action='store_true', help='Keep session volume and mute settings fixed while testing with the media stream at zero')
     args = parser.parse_args()
     device = Device(args.serial)
-    if args.keep_muted:
-        assert re.search(r'volume is 0\b', device.shell('media', 'volume', '--stream', 3, '--get'))
-    device.start_log()
+    with device.muted_media():
+        return run(args, device)
+
+
+def run(args, device):
+    device.start_log(clear=False)
     device.adb('reverse', 'tcp:%d' % PORT, 'tcp:%d' % PORT)
     origin = Origin(args.samples)
     origin.start()
@@ -78,13 +81,9 @@ def main():
         print(('PASS ' if ok else 'FAIL ') + name + ('  ' + str(detail) if detail != '' else ''), flush=True)
 
     def write_settings(enabled):
-        document = json.loads(original.decode()) if original else {}
-        document.setdefault('system', {}).update({'cast.enabled': enabled, 'cast.name': NAME})
-        device.shell('am', 'force-stop', 'moe.kiwi.thinkos')
-        subprocess.run(device.base + ['shell', '-T', 'run-as moe.kiwi.thinkos sh -c "cat > %s"' % SETTINGS],
-                       input=json.dumps(document).encode(), capture_output=True, timeout=25)
-        device.shell('am', 'start', '-n', 'moe.kiwi.thinkos/.MainActivity')
-        time.sleep(9)
+        device.debug('setting', key='cast.name', value=NAME)
+        device.debug('setting', key='cast.enabled', value=str(enabled).lower())
+        until(lambda: listening(49152) == enabled and listening(1900, udp=True) == enabled, 15)
 
     def page():
         out = device.shell('am', 'broadcast', '-n', 'moe.kiwi.thinkos/.DebugReceiver', '--es', 'command', 'benchmark_state')
@@ -216,12 +215,22 @@ def main():
         check('and no longer listens for control or searches', not listening(49152) and not listening(1900, udp=True))
     finally:
         device.debug('media_stop')
-        device.shell('am', 'force-stop', 'moe.kiwi.thinkos')
-        if original is not None:
-            subprocess.run(device.base + ['shell', '-T', 'run-as moe.kiwi.thinkos sh -c "cat > %s"' % SETTINGS], input=original, capture_output=True, timeout=25)
-        device.shell('am', 'start', '-n', 'moe.kiwi.thinkos/.MainActivity')
+        baseline = json.loads(original or b'{}').get('system', {})
+        keys = ('cast.enabled', 'cast.name')
+        for key in keys:
+            if key in baseline:
+                value = baseline[key]
+                device.debug('setting', key=key, value=str(value).lower() if isinstance(value, bool) else value)
+            else:
+                device.debug('setting', key=key, reset='true')
+        def restored():
+            current = json.loads(read_app_file(args.serial, SETTINGS) or b'{}').get('system', {})
+            return {k: current[k] for k in keys if k in current} == {k: baseline[k] for k in keys if k in baseline}
+        time.sleep(1)
+        if not until(restored, 7): raise RuntimeError('DLNA settings restoration failed')
         device.debug('hold_attention'); device.debug('lux'); device.debug('theme')
         origin.stop()
+        device.adb('reverse', '--remove', f'tcp:{PORT}', check=False)
         device.stop_log()
     failed = results.count(False)
     print('\n%d checks, %d failed' % (len(results), failed))

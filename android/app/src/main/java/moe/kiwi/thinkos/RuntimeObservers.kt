@@ -8,6 +8,7 @@ import org.json.JSONObject
 interface RuntimeObserver
 
 interface RendererObserver : RuntimeObserver {
+    fun onDeckLayout() {}
     fun onCatalog(pages: List<PluginPage>, widgets: List<PluginWidget>)
     fun onState(pluginId: String, state: JSONObject)
     fun onRenderSettingsChanged() {}
@@ -50,6 +51,14 @@ interface NavigationObserver : RuntimeObserver {
     fun onAbout() {}
     /** True when the foreground Activity opened the plugin-independent update view. */
     fun onUpdates(): Boolean = false
+    fun onLinkPairing(): Boolean = false
+    /** True when the foreground Activity put the LocalSend question on the screen (the answer then comes from its buttons). */
+    fun onLocalSendPrompt(): Boolean = false
+    fun onLinkIdentify(name: String) {}
+    fun onLinkAlert(title: String, body: String, ambient: Boolean) {}
+    /** The same banner for LocalSend; true when it was shown (false: ThinkOS is not in front, a toast is used instead). */
+    fun onLocalSendNotice(title: String, body: String): Boolean = false
+    fun onLinkCapture(): java.util.concurrent.CompletableFuture<android.graphics.Bitmap?>? = null
     /** Missing optional casting component: only native controls can prepare/approve. */
     fun onMiracastFeature(expectedRevision: Long): Boolean = false
     /** True when the foreground Activity is showing the sleep explanation; [confirmed] runs only if the person agrees. */

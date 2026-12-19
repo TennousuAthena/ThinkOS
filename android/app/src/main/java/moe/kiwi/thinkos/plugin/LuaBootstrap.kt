@@ -73,6 +73,8 @@ local lazyNs={
     set=unwrapHost("settings.set"),setMany=unwrapHost("settings.setMany"),
     reset=function(scope,key) local r=host("settings.reset",scope,key); if r and r.error then return nil,r.error end end,
     open=function(scope,section) assert(type(scope)=="string"); assert(section==nil or type(section)=="string"); host("settings.open",scope,section) end,
+    layoutConfigured=function() return host("settings.layoutConfigured") end,
+    resetLayout=function() local result=host("settings.resetLayout"); if result==true then return true end; return nil,result end,
   } end,
   device=function() return {
     get=h("device.get"),mode=h("device.mode"),setMode=strAwait("device.setMode"),
@@ -88,6 +90,12 @@ local lazyNs={
   panel=function() return {close=function() host("panel.close") end} end,
   back=function() return {intercept=boolHost("back.intercept")} end,
   cast=function() return {status=h("cast.status")} end,
+  link=function() return {
+    clients=function() local value,err=await("link.clients"); if err then return nil,err end; return json.decode(value).clients end,
+    setEnabled=function(value) return await("link.setEnabled",value) end,
+    openPairing=function() return await("link.openPairing") end,
+    remove=function(id) return await("link.remove",id) end,
+  } end,
   update=function()
     local t=nsAwait("update.",{"open","check","download","install"})
     t.status=h("update.status")

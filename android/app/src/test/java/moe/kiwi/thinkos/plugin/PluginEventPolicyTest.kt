@@ -19,6 +19,14 @@ class PluginEventPolicyTest {
         assertTrue(PluginEventPolicy.allows("page.enter", 1, emptySet()))
     }
 
+    @Test fun linkEventsRequireApiThirteenAndTheFactoryGrant() {
+        val declared = setOf("system.link")
+        assertFalse(PluginEventPolicy.allows("link", 12, PluginAuthority.granted(declared, true)))
+        assertFalse(PluginEventPolicy.allows("link", 13, PluginAuthority.granted(declared, false)))
+        assertFalse(PluginEventPolicy.allows("link", 13, emptySet()))
+        assertTrue(PluginEventPolicy.allows("link", 13, PluginAuthority.granted(declared, true)))
+    }
+
     @Test fun appChangesNeedApiNineAndGrantedSystemAuthority() {
         assertFalse(PluginEventPolicy.allows("apps", 8, setOf("system.apps")))
         assertFalse(PluginEventPolicy.allows("apps", 9, emptySet()))

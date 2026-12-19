@@ -1808,7 +1808,7 @@
     }
   },
   "x-thinkos-api": {
-    "current": 12,
+    "current": 15,
     "componentTypes": {
       "text": 1,
       "icon": 1,
@@ -1911,7 +1911,9 @@
       "update": 10,
       "practice": 10,
       "plugins": 10,
-      "mode": 10
+      "mode": 10,
+      "link": 13,
+      "library": 14
     },
     "mediaEntryFields": {
       "public_only": 10
@@ -1924,6 +1926,8 @@
       "device.mode": 10,
       "device.setMode": 10,
       "settings.about": 9,
+      "settings.layoutConfigured": 15,
+      "settings.resetLayout": 15,
       "apps.list": 9,
       "apps.open": 9,
       "update.status": 10,
@@ -1946,7 +1950,11 @@
       "plugins.install": 10,
       "plugins.update": 10,
       "plugins.uninstall": 10,
-      "plugins.setAuto": 10
+      "plugins.setAuto": 10,
+      "link.clients": 13,
+      "link.setEnabled": 13,
+      "link.openPairing": 13,
+      "link.remove": 13
     },
     "pageRoles": {
       "launcher": 9,
@@ -1954,7 +1962,8 @@
     },
     "permissions": {
       "system.update": 10,
-      "system.plugins": 10
+      "system.plugins": 10,
+      "system.link": 13
     },
     "layoutSlots": {
       "panel.update": 10,

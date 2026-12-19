@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "Appareils associés",
+  "setting_link_enabled": "Autoriser les connexions",
+  "setting_link_port": "Port",
+  "setting_link_storage_reserve_mb": "Espace réservé",
+  "link_pair": "Associer",
+  "link_cancel": "Annuler",
+  "link_paired": "Associés",
   "app_name": "ThinkOS",
   "service_channel": "Appareil en fonctionnement",
   "service_title": "ThinkOS est en cours d’exécution",
@@ -397,5 +404,19 @@
   "feature_module_changed": "Le contenu de la mise à jour a changé",
   "feature_module_apk": "ThinkOS %1$s (%2$s)",
   "feature_module_apk_unchanged": "Conserver l’application actuelle",
-  "feature_module_checking": "Vérification des composants système"
+  "feature_module_checking": "Vérification des composants système",
+  "setting_localsend_enabled": "LocalSend",
+  "setting_localsend_enabled_warn": "Toute personne sur ce réseau peut demander à envoyer des fichiers",
+  "setting_localsend_port": "Port LocalSend",
+  "localsend_accept": "Accepter",
+  "localsend_decline": "Refuser",
+  "localsend_cancel": "Annuler",
+  "localsend_received": "Fichiers reçus : {1}",
+  "localsend_count": "Fichiers : {1}",
+  "localsend_more": "{1} de plus",
+  "localsend_skipped": "Non pris en charge : {1}",
+  "localsend_nothing": "Vide ou supérieur à 4 GB",
+  "localsend_no_space": "Stockage insuffisant",
+  "localsend_timeout": "Sans réponse, refusé",
+  "localsend_not_front": "ThinkOS n'est pas au premier plan, refusé"
 }

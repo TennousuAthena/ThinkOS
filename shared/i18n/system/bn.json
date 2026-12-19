@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "সহযোগী ডিভাইস",
+  "setting_link_enabled": "সংযোগ চালু করুন",
+  "setting_link_port": "পোর্ট",
+  "setting_link_storage_reserve_mb": "সংরক্ষিত জায়গা",
+  "link_pair": "যুক্ত করুন",
+  "link_cancel": "বাতিল",
+  "link_paired": "যুক্ত ডিভাইস",
   "app_name": "ThinkOS",
   "service_channel": "ডিভাইস চলছে",
   "service_title": "ThinkOS চলছে",
@@ -397,5 +404,19 @@
   "feature_module_changed": "আপডেটের বিষয়বস্তু বদলেছে",
   "feature_module_apk": "ThinkOS %1$s (%2$s)",
   "feature_module_apk_unchanged": "বর্তমান অ্যাপ রাখুন",
-  "feature_module_checking": "সিস্টেমের উপাদান পরীক্ষা করা হচ্ছে"
+  "feature_module_checking": "সিস্টেমের উপাদান পরীক্ষা করা হচ্ছে",
+  "setting_localsend_enabled": "LocalSend",
+  "setting_localsend_enabled_warn": "এই নেটওয়ার্কের যে কেউ ফাইল পাঠানোর অনুরোধ করতে পারে",
+  "setting_localsend_port": "LocalSend পোর্ট",
+  "localsend_accept": "গ্রহণ করুন",
+  "localsend_decline": "প্রত্যাখ্যান করুন",
+  "localsend_cancel": "বাতিল করুন",
+  "localsend_received": "প্রাপ্ত ফাইল: {1}",
+  "localsend_count": "ফাইল: {1}",
+  "localsend_more": "আরও {1}টি",
+  "localsend_skipped": "অসমর্থিত: {1}",
+  "localsend_nothing": "খালি বা 4 GB-এর বেশি",
+  "localsend_no_space": "পর্যাপ্ত স্টোরেজ নেই",
+  "localsend_timeout": "উত্তর নেই, প্রত্যাখ্যাত",
+  "localsend_not_front": "ThinkOS সামনে নেই, প্রত্যাখ্যাত"
 }

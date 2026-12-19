@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GENERATED from shared/i18n/system by tools/gen_android_strings.py - DO NOT EDIT -->
 <resources>
+    <string name="setting_section_link">Appareils associés</string>
+    <string name="setting_link_enabled">Autoriser les connexions</string>
+    <string name="setting_link_port">Port</string>
+    <string name="setting_link_storage_reserve_mb">Espace réservé</string>
+    <string name="link_pair">Associer</string>
+    <string name="link_cancel">Annuler</string>
+    <string name="link_paired">Associés</string>
     <string name="app_name">ThinkOS</string>
     <string name="service_channel">Appareil en fonctionnement</string>
     <string name="service_title">ThinkOS est en cours d’exécution</string>
@@ -400,4 +407,18 @@
     <string name="feature_module_apk">ThinkOS %1$s (%2$s)</string>
     <string name="feature_module_apk_unchanged">Conserver l’application actuelle</string>
     <string name="feature_module_checking">Vérification des composants système</string>
+    <string name="setting_localsend_enabled">LocalSend</string>
+    <string name="setting_localsend_enabled_warn">Toute personne sur ce réseau peut demander à envoyer des fichiers</string>
+    <string name="setting_localsend_port">Port LocalSend</string>
+    <string name="localsend_accept">Accepter</string>
+    <string name="localsend_decline">Refuser</string>
+    <string name="localsend_cancel">Annuler</string>
+    <string name="localsend_received">Fichiers reçus : %1$s</string>
+    <string name="localsend_count">Fichiers : %1$s</string>
+    <string name="localsend_more">%1$s de plus</string>
+    <string name="localsend_skipped">Non pris en charge : %1$s</string>
+    <string name="localsend_nothing">Vide ou supérieur à 4 GB</string>
+    <string name="localsend_no_space">Stockage insuffisant</string>
+    <string name="localsend_timeout">Sans réponse, refusé</string>
+    <string name="localsend_not_front">ThinkOS n\'est pas au premier plan, refusé</string>
 </resources>

@@ -57,7 +57,8 @@
       "view": "views/face.json",
       "title": "@title",
       "roles": [
-        "sleep"
+        "sleep",
+        "ambient"
       ]
     }
   ],

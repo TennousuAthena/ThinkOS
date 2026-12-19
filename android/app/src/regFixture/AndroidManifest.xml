@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application android:label="ThinkOS REG 验收" tools:replace="android:label">
+    <application android:label="${fixtureLabel}" tools:replace="android:label">
         <!-- Same production MainActivity; this independent test app is never HOME. -->
         <activity android:name="moe.kiwi.thinkos.MainActivity" tools:node="replace"
             android:exported="true" android:launchMode="singleTask"

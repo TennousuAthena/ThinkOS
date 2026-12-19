@@ -14,8 +14,8 @@ local lists = {music = {}, video = {}, recent = {}, streams = {}, online = {}}
 local recent, saved, channels = {}, {}, {}
 local notices = {}
 local queue = {}                 -- what was last handed to tos.media.load, by Lua index
-local session, scanGeneration, listGeneration = 0, 0, 0
-local scannedAt = nil
+local session, listGeneration = 0, 0
+local scanning, pendingScan, scannedAt = false, {}, {}
 local saver, releaseTimer
 local stopped = false
 local onlineRevision, activePage = 0, nil
@@ -310,25 +310,38 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- library scan and playlists
 
-local function scan()
-  scanGeneration = scanGeneration + 1
-  local mine = scanGeneration
-  for _, kind in ipairs({"audio", "video"}) do
-    local name = kind == "audio" and "music" or "video"
-    local dir = kind == "audio" and tos.config.music_dir or tos.config.video_dir
-    local result, err = tos.library.list({kind = kind, dir = dir ~= "" and dir or nil, recursive = true})
-    if stopped or mine ~= scanGeneration then return end
-    if result then
-      lists[name] = result.items or {}
-      notices[name] = nil
-      if result.truncated then tos.log.warn("player: " .. name .. " library truncated at " .. #lists[name] .. " items") end
-    else
-      notices[name] = "unreadable"
-      tos.log.warn("player: cannot read " .. name .. " folder: " .. tostring(err))
-    end
+local function scanKind(kind)
+  local name = kind == "audio" and "music" or "video"
+  local key = name .. "_dir"
+  local dir = tos.config[key]
+  local ok, result, err = pcall(tos.library.list, {kind = kind, dir = dir ~= "" and dir or nil, recursive = true})
+  if stopped or dir ~= tos.config[key] then return end
+  scannedAt[kind] = now()
+  if ok and result then
+    lists[name] = result.items or {}
+    notices[name] = nil
+    if result.truncated then tos.log.warn("player: " .. name .. " library truncated at " .. #lists[name] .. " items") end
+  else
+    notices[name] = "unreadable"
+    tos.log.warn("player: cannot read " .. name .. " folder: " .. tostring(err or result))
   end
-  scannedAt = now()
-  render()
+end
+
+local function scan(kind)
+  if stopped then return end
+  if kind then pendingScan[kind] = true else pendingScan.audio, pendingScan.video = true, true end
+  if scanning then return end
+  scanning = true
+  repeat
+    for _, candidate in ipairs({"audio", "video"}) do
+      if pendingScan[candidate] and not stopped then
+        pendingScan[candidate] = nil
+        scanKind(candidate)
+      end
+    end
+  until stopped or not next(pendingScan)
+  scanning = false
+  if not stopped then render() end
 end
 
 local function pause() tos.timer.sleep(0.001) end
@@ -515,10 +528,13 @@ tos.on("start", function()
   renderNow()
   tos.timer.every(2, function() renderNow(); refreshCurrent() end)
   -- Nothing heavy while the OS is still bringing the clock up: the scan and the playlist wait a moment.
-  tos.timer.after(1, scan)
+  tos.timer.after(1, function() scan() end)
   if tos.config.playlist_url ~= "" then tos.timer.after(3, function() fetchPlaylist(tos.config.playlist_url) end) end
 end)
 
+tos.on("library", function(root)
+  if root == "music" then scan("audio") elseif root == "movies" then scan("video") end
+end)
 tos.on("config", function(c)
   local changed = {}
   for key, value in pairs({music_dir = c.music_dir, video_dir = c.video_dir, playlist_url = c.playlist_url, stream_url = c.stream_url, music_source_url = c.music_source_url}) do
@@ -552,7 +568,7 @@ tos.on("page.enter", function(page)
   else render() end
   tos.back.intercept(variant == "online" and onlineSearchResults)
   -- New files may have arrived since the last look.
-  if activePage == LIBRARY_PAGE and (not scannedAt or now() - scannedAt > 15000) then scan() end
+  if activePage == LIBRARY_PAGE and (not scannedAt.audio or not scannedAt.video or now() - math.min(scannedAt.audio, scannedAt.video) > 15000) then scan() end
 end)
 
 tos.on("page.leave", function(page)

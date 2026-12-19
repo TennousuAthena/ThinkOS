@@ -70,12 +70,12 @@ APK 根索引 `assets/plugins/index.json` 为 `{plugins:[上述完整索引…]}
 |---|---|---|
 | `id` | 是 | 全局唯一，小写字母数字与 `-`；也是页面/卡片/指令的命名空间 |
 | `name` / `version` | 是 | 显示名 / 语义化版本。用 Git 分发时，`version` 必须等于 git tag 去掉前缀 `v` 后的值（§12.2） |
-| `api` | 是 | 需要的运行时 API 版本（当前支持 `1`–`9`）；高于设备支持的版本时不会被安装 |
+| `api` | 是 | 插件需要的运行时 API 版本。设备支持 `1`–`13`，安装时检查版本 |
 | `icon` | 否 | 包内相对路径 |
 | `main` | 否 | 入口 Lua 文件；省略即纯声明插件 |
 | `permissions` | 否 | 见 §6.3；未声明即拒绝 |
 | `settings` | 否 | 本插件的设置项（页面级设置），格式见 §11.1；取代 M0 的 `config` |
-| `pages[]` | 否 | `id`、`view`、`title`、建议的 `roles`（`home`/`ambient`/`sleep`；`settings` 仅限持有 `system.settings` 权限的插件）、API9 `launcher` 要实际授予的 `system.apps`（仅出厂副本）；`panel` 要 `system.device`，焦点 `priority`、`variants`、`live`（可作为实时活动全屏接管） |
+| `pages[]` | 否 | `id`、`view`、`title`、可担任的 `roles`（`home`/`ambient`/`sleep` 由设备布局分配；`settings` 仅限持有 `system.settings` 权限的插件）、API9 `launcher` 要实际授予的 `system.apps`（仅出厂副本）；`panel` 要 `system.device`，焦点 `priority`、`variants`、`live`（可作为实时活动全屏接管） |
 | `widgets[]` | 否 | `id`、`view`、`opens`（点击打开本插件的哪个页面）；API 6 可选 `alternates`（按模板提供其他呈现，§6.8.5） |
 | `apps[]` | 否 | API 8：应用（ADR-040，§6.11）。`id`、`page`（本插件的一个页面，**不能带 `roles`**）、`title`、可选 `icon`、`listed`（默认 true；false 表示它是应用但不进应用列表）。最多 8 个 |
 | `commands[]` | 否 | `id`；可选 `phrases`（语音固定短语）、`gesture`（`wave`/`left`/`right`/`fist`，冲突以配置为准）；API 6 可选 `public`、`cooldown`（§6.8.4） |
@@ -100,7 +100,7 @@ APK 根索引 `assets/plugins/index.json` 为 `{plugins:[上述完整索引…]}
 
 各版式、模板有哪些槽位以 `shared/schema/plugin/` 为准。需要新的版式或组件属于「设备端功能迭代」：先在 APK 实现、提升 `api` 版本，插件才能使用。
 
-设备同时接受 API 1–10。API 10 增加 `system.update` 与更新状态/操作/原生恢复页入口，不增加渲染组件。API 9 增加设置的 `warn` / `placeholder` 和表单 link 的确认文本；旧 `help` 保持兼容。使用 API 2 词汇、组件组、`tap` 或 `weight` 的插件至少声明 `"api": 2`；图片组件至少声明 `"api": 3`；安装器与打包器都检查，不会让 API 1 插件静默使用新版词汇。版本表来自 `layouts.json` 的 `x-thinkos-api`，并生成到 Kotlin / Go。
+设备接受 API 1–15。API 15 开放设备上的布局恢复，API 14 增加媒体库变化事件，API 13 开放伙伴管理，API 11、12 的音乐浏览与列表封面见本文的版本记录。API 10 增加 `system.update` 与更新状态、操作和原生恢复页入口。API 9 增加设置的 `warn`、`placeholder` 和表单 link 的确认文本，旧 `help` 保持兼容。使用 API 2 词汇、组件组、`tap` 或 `weight` 的插件至少声明 `"api": 2`，图片组件至少声明 `"api": 3`。打包器与安装器按 `layouts.json` 的 `x-thinkos-api` 检查，Kotlin 和 Go 共用这份版本表。
 
 API 2 的固定组件与内容字段：
 
@@ -114,7 +114,7 @@ API 2 的固定组件与内容字段：
 
 API8的`grid`契约现有原生渲染器：`items`指向状态数组，`item`只有`icon`、`image`、`title`，`tap`给出事件名和从1开始的单元序号。OS按可用宽度每96dp分一列，至少3列；图标56dp，单行名称14sp、省略、RTL镜像，单元复用并滚动。图片通过所属插件的正常图片权限加载，`app:<包名>`需要实际授予的`system.apps`。不开放列数、字号、间距等外观字段。尚未发布的API9 list行`image/group`已撤回，所有API均拒绝这两个list字段（ADR-045）。
 
-用户后续已授权相册与通用图片接口，并明确要求微软每日一图。API 3 开放 `image` / `carousel` 与 `tos.library.list`，支持本地、包内和 HTTP(S) 图片；gallery 默认设备直连 Bing，不依赖 Server。`video` / `controls` / `seekbar` 与 `tos.media.*` 在 API 7 开放（§6.10，ADR-030）；`live` 页面（实时活动）不在横向翻页序列里，只能由插件接管进入，左右滑动回到接管前的页面。
+API 3 开放 `image` / `carousel` 与 `tos.library.list`，支持本地、包内和 HTTP(S) 图片。gallery 出厂轮播“每日一图与本地”，由设备向 Bing 取每日图，并读取本地照片。`video` / `controls` / `seekbar` 与 `tos.media.*` 在 API 7 开放（§6.10，ADR-030）；`live` 页面（实时活动）不在横向翻页序列里，只能由插件接管进入，左右滑动回到接管前的页面。
 
 除点击由 OS 保留的 `carousel` 外，组件可带固定事件名 `tap`；所有组件可带数值 `weight`（0…100）。点击发送 `tos.on("tap", function(name, index) ... end)`，其中 `name` 是声明值；列表行还给出从 1 开始的 `index`。OS 保留横向翻页手势，列表区域的纵向拖动用于滚动。`daylight/moon` 只消费派生数据，绘制本身不要求 `location` 权限。
 
@@ -299,6 +299,8 @@ tos.on("attention", function(level) ... end)    -- ASLEEP / AMBIENT / AWAKE / EN
 tos.on("theme", function(theme) ... end)        -- LIGHT / DARK / NIGHT（一般不需要）
 tos.on("mode", function(mode) ... end)          -- API 10，无权限要求：day / redshift / sleep
 tos.on("update", function() ... end)           -- API 10，需实际授予 system.update：重新读 tos.update.status()
+tos.on("link", function() ... end)             -- API 13，需实际授予 system.link。配对、移除或开关变化后重新读 tos.link.clients()
+tos.on("library", function(root) ... end)      -- API 14，需实际授予 library。Link 写入或删除后收到 pictures、music 或 movies，插件可以重新枚举该目录。同一个根 2 秒内最多一次，连续写入合并成一次，最后一次变化之后一定会再发一次。
 tos.on("cast", function() ... end)             -- API 9，需 media：接收开关或局域网地址变化，重新取 tos.cast.status()
 tos.on("presence", function(present) ... end)   -- 需 presence 权限
 tos.on("gesture", function(name) ... end)       -- 需 presence 权限
@@ -325,6 +327,12 @@ tos.on("data", function(alias) ... end)         -- API 6：声明的公开数据
 | `tos.settings.open(scope, section?)` | `system.settings` | 否 | 打开设置页，只能响应一次点按（5 秒内）。`scope` 为 `"system"` 或插件 id；可选 `section` 是系统范围的分类 id（如 `"mode"`），对插件范围无效，不认识的分类回到分类列表。`section` 是 2026-11-06 加的兼容扩展，API 版本不变 |
 | `tos.device.canPowerOff()` / `powerOff()` | `system.device` | 是 | 电源守护模块 `thinkos-power`（`docs/40`）在时，`canPowerOff()` 返回 `true`；`powerOff()` 请求一次干净关机：先灭背光、刷盘、转只读，再关机。只在真实点按（5 秒内）之后有效，没有模块或没有点按时返回 `false`。API10 的兼容扩展（2026-11-06）。设置“系统”分类里的“关机”行用它，原生确认框先问 |
 | `tos.settings.about()` | `system.settings` | 否 | API 9：打开原生关于与许可证页；只授予内置的设置管理员，法律文本随 APK 离线提供 |
+| `tos.settings.layoutConfigured()` | `system.settings` | 否 | API 15：是否保存了设备布局配置 |
+| `tos.settings.resetLayout()` | `system.settings` | 否 | API 15：恢复出厂布局。出厂设置插件的确认行须接受真实点按，缺少点按时返回 `nil, "tap"` |
+| `tos.link.clients()` | `system.link` | 是 | API 13。返回已配对伙伴的公开信息，字段见 `shared/protocol/schema/link/v1.json` 的 `Client` |
+| `tos.link.setEnabled(on)` | `system.link` | 是 | 打开或关闭 Link（`50` §1、§13）。只在真实点按之后有效，否则返回 `nil, "tap"` |
+| `tos.link.openPairing()` | `system.link` | 是 | 打开原生配对窗口（`50` §6.1），Link 关着时同时打开它。二维码、密钥和配对状态只在原生内核；“配对”由原生可信确认控件接收真实点按。只在真实点按之后有效 |
+| `tos.link.remove(clientId)` | `system.link` | 是 | 移除一个伙伴，它的令牌立即失效；`clientId` 是 36 个字符的 UUID。只在真实点按之后有效 |
 | `tos.device.mode()` | — | 否 | API 10：只读当前模式 `day` / `redshift` / `sleep`；变化时收到 `mode(value)` |
 | `tos.device.setMode(value)` | `system.device` | 是 | API 10：仅实际获权的出厂设备控制插件可在5秒内真实原生点按后手动切换；值同上，返回 `true` 或 `nil, err`。保持策略读系统 `mode.manual_hold`（`next` / `forever`），不接收持续时间或自动参数 |
 | `tos.update.status()` | `system.update` | 否 | API 10：有界只读状态，契约 `shared/schema/update/status.json`；不含路径、下载地址、钥匙或签名 |
@@ -376,6 +384,7 @@ tos.on("data", function(alias) ... end)         -- API 6：声明的公开数据
 | `system.device` | 出厂设备控制能力；API10手动 `tos.device.setMode` 还需同VM在5秒内的实际OS点按或原生布尔 `form.change`，执行前复核。`tos.device.mode()` 与 `mode` 事件不需要此权限 |
 | `system.update` | API10的更新只读状态、事件、原生恢复页及check/download/install操作；仅APK摘要匹配的出厂副本，操作还需5秒内真实点按，安装受实际候选/事务/媒体与前台门禁约束 |
 | `system.plugins` | API10的catalog/installed、open/install/update/uninstall/setAuto及plugins事件；仅APK摘要匹配的出厂副本。catalog/installed为读取，其余操作需5秒内真实点按；安装及新增权限由OS原生确认 |
+| `system.link` | API 13。授权 `tos.link.*` 和 `link` 事件。设备按 APK 出厂副本的摘要授予此权限，内置 `settings` 用它管理伙伴。设备上的配对确认由原生可信控件接收真实点按 |
 
 `system.update` 只授予 APK 中摘要匹配的出厂副本，声明权限不等于实际授予。更新事件同样按 API 和实际权限过滤。操作信用来自 OS 的 `tap` 或原生 link/toggle 的布尔 `form.change`；计时器、指令、页面/布局事件、异步表单结果不能产生点按时间，Lua 也不能传入时间。信用跟随VM实例并在终止时清除；主线程排队后重新核对，检查/下载/安装控制器在实际执行前再次核对。`install()`已接入受控安装器，`can_install`依据已验签候选、未决事务与运行期门禁计算，不接受Lua传入路径/地址。没有正式公钥、可用来源或就绪候选时仍不可安装；接口存在不代表正式OTA已验收。
 
@@ -433,11 +442,11 @@ adb shell mkdir -p /sdcard/Android/data/moe.kiwi.thinkos/files/Pictures
 adb push photo.jpg /sdcard/Android/data/moe.kiwi.thinkos/files/Pictures/
 ```
 
-gallery 最多 300 项，另以保守的 180KiB 清单预算给设置/预览留出状态空间；超长路径会进一步减少项数。默认每 300 秒重扫，也可发插件 `refresh` 命令；显示选项全在 manifest 设置 schema 中。选本地来源时只扫描本地目录，空目录显示提示。
+gallery 对本地目录做一次递归扫描，所有子相册合计最多取前 300 张。`all` 或 `local` 收到 `library("pictures")` 后重扫，已打开的待机幻灯片随之更新。另有默认 300 秒的定时扫描及 `refresh` 指令。最终轮播清单最多 300 项、180 KiB，每日图也占名额，较长的路径和署名会进一步减少可见张数。
 
 ### 6.7 相册来源：微软 Bing 每日一图
 
-`plugins/gallery/sources/bing.lua` 只处理清单；main.lua 经公开 `tos.http.get / tos.locale / tos.store / tos.timer / tos.state` 调度，不包含图片下载私有接口。默认 `source=bing`，可改 `local` 或 `all`（每日图与本地交错）。设置都在 manifest schema：市场自动/手选、刷新默认 6 小时、历史默认 30（1–90）、重试、显示和本地扫描选项。
+`plugins/gallery/sources/bing.lua` 处理每日图清单，`main.lua` 经公开 `tos.http.get / tos.locale / tos.store / tos.timer / tos.state` 调度。出厂 `source=all`（每日一图与本地），本地目录为空时只显示每日图，同步相册后两种来源交错显示。保存的 `bing` 选择只显示每日图，`local` 只显示本地照片，目录为空时显示提示。manifest 还定义市场、刷新间隔（默认 6 小时）、历史条数（默认 30，范围 1–90）、重试和显示选项。
 
 - 无缓存时延期首次请求，先取 `idx=0`，再取 `idx=7`，每次最多 8 项；有缓存时立即渲染，未过刷新间隔不联网。手动 refresh 重新取两批。每批独立保存，后一批失败不丢首批。
 - `tos.locale()` 的 `language/region/script` 映射市场；简体中文地区用 zh-CN，繁体及没有本地化的语言用 en-US；支持 en-GB、ja-JP、de-DE、fr-FR、es-ES、pt-BR 手选。
@@ -651,19 +660,13 @@ image源app:包名只在OS取图标、解码、缓存，需要实际授予的sys
 
 ## 8. 页面编排配置
 
-**当前设备实现**：角色来自 manifest 的 `pages[].roles`；目录按 home、sleep、其它 page key 排序，settings 不进入左右翻页。AMBIENT 延时从系统设置读取，切首个 ambient 页；NIGHT 排除 ambient 页并退回 sleep。home 的栈内容来自 `plugins/home/views/main.json` 中的 widget 引用，安装新的 widget 不会自动添加它。
+设备按本地 `deck.json` 分配 `home`、`ambient` 和 `sleep`。每个角色只能选声明它的页面。新增插件不改变已分配的角色。未配置时，首页和待机均为 `home.main`，睡眠为 `clock.face`。配置文件损坏或进入安全模式时，内核使用 `shared/deck/defaults.json` 的出厂布局。设备布局的格式、翻页规则及伙伴接口见 `docs/50-link-protocol.md` §18。
 
-下面保留的是 **M2 候选部署草图，当前没有 Server 下发接线**；`deck.roles` 不是正在生效的设备接口。未来实现需先统一共享 schema，不能绕过 manifest 角色与设置契约。
+翻页以外的应用、实时活动以及设置、控制栏、初始设置保持各自的入口。应用磁贴页可以排序和隐藏，内核仍按出厂声明找到 `launcher`。夜间隐藏待机候选页，分配给睡眠的页面始终可用。页面内的卡片和磁贴由插件定义。home 的栈内容来自 `plugins/home/views/main.json` 中的 widget 引用，安装新的 widget 不会自动添加它。
+
+M2 的候选部署草图还包括首页卡片栈与插件设置。当前设备从插件视图和设置契约读取这些内容。M2 的安装来源候选配置见 §12.3。
 
 ```toml
-[device.default.deck]
-pages = ["home.main", "gallery.slideshow", "clock.face", "music.nowplaying", "weather.detail"]
-
-[device.default.deck.roles]
-home    = "home.main"
-ambient = "gallery.slideshow"
-sleep   = "clock.face"
-
 [device.default.deck.home]       # home.main 的两个卡片栈（横屏左/右，竖屏上/下）
 left  = ["clock.now", "weather.now"]
 right = ["music.mini", "gallery.preview"]
@@ -671,8 +674,6 @@ right = ["music.mini", "gallery.preview"]
 [device.default.plugins.weather] # 页面级设置的下发值（§11.2 的“Server 下发”层）
 interval = "15"
 ```
-
-当前设备新增页面会按上述规则重新排序；卡片必须在 home 视图中明确引用。M2 的安装来源候选配置见 §12.3。
 
 ## 9. 开发与调试
 
@@ -691,7 +692,7 @@ interval = "15"
 | `clock` | `face`（`focus` + 活组件 clock，变体 数字/指针/日光/世界，角色 sleep） | `now` / `calendar` | 有（日期、时区、日照数据） | `location`；设置为显示秒与世界城市，12/24小时跟随系统 |
 | `settings` | `form`（`form`，角色 settings，不在翻页序列里） | — | 有 | `system.settings`（系统插件，固定安装，见 §11.3） |
 | `weather` | `detail`（24 小时 + 5 日） | `now` | `refresh` | `network` / `location` |
-| `gallery` | 相册轮播 | 预览卡片 | 默认直连 Bing 每日一图，可选本地或合并；离线缓存 | `library` / `network` |
+| `gallery` | 相册轮播 | 预览卡片 | 默认轮播 Bing 每日图和本地照片，支持离线缓存与相册变更重扫 | `library` / `network` |
 | `player` | `library`（音乐 / 视频 / 最近 / 网络流，点标题切换；**应用 `media`**）、`audio`（正在播放）、`video`（影院）；后两页是 `live` 页面，由播放接管 | `now`、`tile`（应用磁贴） | `toggle` / `next` / `prev` | `media` / `library` / `network`；设置：音乐与视频目录、串流地址、播放列表地址、续播 |
 | `iptv` | `channels`（频道列表，分收藏 / 最近 / 全部 / 分组；**应用 `tv`**，打开分组时返回先回分组列表）、`live`（`tv` 组件，`live` 页面，由播放接管） | `tile`（应用磁贴） | 有（列表源、合并、线路测试、节目单） | `media` / `network`；设置：四个频道列表地址、节目单地址与时区、自动测试开关、测试间隔、暂停时长、复测间隔；设计与验收见 `31-iptv.md` |
 | `cast` | `home`（等待页，**应用 `cast`**：设备名、三种接收的开关状态和怎么投）、`video` / `audio`（`live` 页面，由投屏接管） | `tile`（应用磁贴） | 有（等待页数据；离开接管页时暂停或结束投屏） | `media`；用 `tos.cast.status()` 读状态，开关在系统设置 |
@@ -901,3 +902,15 @@ dir = "plugins/clock"            # 本地目录，保留原来的“放进目录
 ### API 12 · 列表行封面
 
 列表的 `item.image` 可绑定行数据中的图片地址。使用此字段的插件需要 API 12。
+
+### API 13 · 伙伴管理
+
+使用 `tos.link.clients()`、`setEnabled(on)`、`openPairing()`、`remove(clientId)` 或订阅 `link` 事件的插件须声明 `"api": 13` 或更高，并获得 `system.link`。写操作要求同一插件实例在 5 秒内收到真实点按。配对密钥、二维码内容和进行中的核对状态由原生内核保管。六位码配对时，用户在设备原生控件上点“配对”才会确认设备一方。见 `50-link-protocol.md` §6.1。
+
+### API 14 · 媒体库变化事件
+
+订阅 `library(root)` 事件的插件须声明 `"api": 14` 或更高，并实际获得 `library` 权限。Link 在 `pictures`、`music`、`movies` 里写入或删除文件后发送；同一个根 2 秒内最多一次，连续变化合并，最后一次变化之后一定会再发一次。见 `50-link-protocol.md` §16.3。
+
+### API 15 · 桌面布局
+
+`tos.settings.layoutConfigured()` 和 `tos.settings.resetLayout()` 须声明 `"api": 15` 或更高，并获得 `system.settings`（只授予出厂副本）。`resetLayout()` 要求真实点按，缺少点按时返回 `nil, "tap"`。从 API 15 起，manifest 的 `pages[].roles` 是候选：`home`、`ambient`、`sleep` 由设备布局配置或出厂默认分配，新装的插件不会自动占用。见 `50-link-protocol.md` §18。

@@ -1,4 +1,5 @@
 """Shared helpers for the media device tests: adb, the DebugReceiver and the engine's `media_state` dump."""
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -39,6 +40,42 @@ class Device:
 
     def shell(self, *values, check=True):
         return self.adb('shell', '-T', shlex.join([str(v) for v in values]), check=check).decode(errors='replace')
+
+    def media_volume(self):
+        output = self.shell('media', 'volume', '--stream', 3, '--get')
+        match = re.search(r'\bvolume is (\d+) in range', output)
+        if not match:
+            raise RuntimeError('Cannot read the media stream volume')
+        return int(match[1])
+
+    def media_session_playing(self):
+        output = self.shell('dumpsys', 'media_session')
+        if 'MEDIA SESSION SERVICE' not in output or 'Sessions Stack' not in output:
+            raise RuntimeError('Cannot verify playback from dumpsys media_session')
+        return re.search(r'\bstate\s*=\s*3\b', output) is not None
+
+    @contextmanager
+    def muted_media(self):
+        original = self.media_volume()
+        self.shell('media', 'volume', '--stream', 3, '--set', 0)
+        try:
+            if self.media_volume() != 0:
+                raise RuntimeError('The media stream did not mute')
+            print(f'Media stream verified at 0 (original {original})', flush=True)
+            yield original
+        finally:
+            self.debug('media_stop')
+            if self.media_session_playing():
+                self.shell('media', 'dispatch', 'stop')
+                deadline = time.monotonic() + 8
+                while self.media_session_playing():
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError('A media session is still playing. The device remains muted')
+                    time.sleep(0.2)
+            self.shell('media', 'volume', '--stream', 3, '--set', original)
+            if self.media_volume() != original:
+                raise RuntimeError('The original media stream volume did not return')
+            print(f'Playback stopped. Verified zero state=3 sessions before restoring volume to {original}', flush=True)
 
     def push(self, source, destination):
         self.adb('push', source, destination, timeout=300)

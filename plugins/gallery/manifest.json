@@ -1,8 +1,8 @@
 {
   "id": "gallery",
   "name": "@name",
-  "version": "0.5.1",
-  "api": 9,
+  "version": "0.5.2",
+  "api": 14,
   "main": "main.lua",
   "permissions": [
     "library",
@@ -18,7 +18,7 @@
     "source": {
       "type": "choice",
       "label": "@setting.source",
-      "default": "bing",
+      "default": "all",
       "choices": [
         {
           "value": "bing",

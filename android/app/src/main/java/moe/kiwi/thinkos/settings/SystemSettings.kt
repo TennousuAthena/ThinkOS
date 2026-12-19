@@ -11,6 +11,9 @@ import java.io.FileNotFoundException
 
 /** The OS's own settings: `shared/schema/settings/system.json`, parsed with the plugin field rules. */
 object SystemSettings {
+    fun needsMiracastCheck(store: SettingsStore, scope: String, values: Map<String, Any>): Boolean =
+        scope == SettingsStore.SYSTEM && values[Keys.CAST_MIRACAST] == true && store.get(scope, Keys.CAST_MIRACAST) != true
+
     object Keys {
         const val THEME_MODE = "theme.mode"
         const val THEME_NIGHT = "theme.night"
@@ -41,8 +44,11 @@ object SystemSettings {
         const val TO_ASLEEP = "attention.to_asleep_s"
         const val ENGAGED_IDLE = "attention.engaged_idle_s"
         const val AMBIENT_PAGE_AFTER = "attention.ambient_page_after_s"
-        const val SERVER_URL = "server.url"
-        const val SERVER_TOKEN = "server.token"
+        const val LINK_ENABLED = "link.enabled"
+        const val LINK_PORT = "link.port"
+        const val LINK_RESERVE = "link.storage_reserve_mb"
+        const val LOCALSEND_ENABLED = "localsend.enabled"
+        const val LOCALSEND_PORT = "localsend.port"
         const val KIOSK_LOCK = "kiosk.lock"
         const val PANEL_ENABLED = "panel.enabled"
         const val PANEL_EDGE_DP = "panel.edge_dp"
@@ -165,8 +171,11 @@ class SystemValues(private val store: SettingsStore) {
     val brightnessMax: Float get() = (number(SystemSettings.Keys.BRIGHTNESS_MAX) / 100.0).toFloat()
 
     val ambientPageAfterMillis: Long get() = (number(SystemSettings.Keys.AMBIENT_PAGE_AFTER) * 1000).toLong()
-    val serverUrl: String get() = string(SystemSettings.Keys.SERVER_URL)
-    val serverToken: String get() = string(SystemSettings.Keys.SERVER_TOKEN)
+    val linkEnabled: Boolean get() = bool(SystemSettings.Keys.LINK_ENABLED)
+    val linkPort: Int get() = number(SystemSettings.Keys.LINK_PORT).toInt()
+    val linkReserveBytes: Long get() = number(SystemSettings.Keys.LINK_RESERVE).toLong() * 1048576L
+    val localsendEnabled: Boolean get() = bool(SystemSettings.Keys.LOCALSEND_ENABLED)
+    val localsendPort: Int get() = number(SystemSettings.Keys.LOCALSEND_PORT).toInt()
     val kioskLock: Boolean get() = bool(SystemSettings.Keys.KIOSK_LOCK)
 
     /** The control sheet that opens from the top edge, and with it the block on Android's own notification shade (ADR-035). */

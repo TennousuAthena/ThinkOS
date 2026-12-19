@@ -133,6 +133,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
                     if (stage.viewTreeObserver.isAlive) stage.viewTreeObserver.removeOnDrawListener(this)
                     (application as ThinkApplication).updateGuard.frame()
                     host.plugins.registryAfterFirstFrame()
+                    host.linkAfterFirstFrame()
                 }
             }
         })
@@ -286,6 +287,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
+    override fun onDeckLayout() { stage.layoutChanged() }
     override fun onCatalog(pages: List<PluginPage>, widgets: List<PluginWidget>) {
         stage.updateCatalog(pages, widgets)
         if (!reportedDrawn && pages.isNotEmpty()) {
@@ -429,6 +431,72 @@ class MainActivity : Activity(), RuntimeHost.Observer {
             false
         }
     }
+    private var pairingDialog: moe.kiwi.thinkos.link.LinkPairingDialog? = null
+    override fun onLinkPairing(): Boolean {
+        if (isFinishing || isDestroyed || !hasWindowFocus()) return false
+        pairingDialog?.dismiss()
+        pairingDialog = moe.kiwi.thinkos.link.LinkPairingDialog(this, host.link).also { it.show() }
+        return true
+    }
+
+    private var localSendDialog: moe.kiwi.thinkos.localsend.LocalSendDialog? = null
+    override fun onLocalSendPrompt(): Boolean {
+        if (sleeping || isFinishing || isDestroyed || !hasWindowFocus() || !KioskState.ownsForegroundTask(taskId)) return false
+        localSendDialog?.dismiss()
+        localSendDialog = moe.kiwi.thinkos.localsend.LocalSendDialog(this, host.localsend, Palette.forTheme(host.store.current.theme)).also { it.show() }
+        return true
+    }
+
+    override fun onLinkIdentify(name: String) {
+        if (!isFinishing && !isDestroyed && hasWindowFocus()) android.widget.Toast.makeText(this, name, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    override fun onLinkCapture(): java.util.concurrent.CompletableFuture<android.graphics.Bitmap?>? {
+        if (isFinishing || isDestroyed || !hasWindowFocus() || !KioskState.ownsForegroundTask(taskId)) return null
+        val content = findViewById<android.view.View>(android.R.id.content)
+        if (content.width <= 0 || content.height <= 0 || content.width.toLong() * content.height > 4194304L) return null
+        val bitmap = android.graphics.Bitmap.createBitmap(content.width, content.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val result = java.util.concurrent.CompletableFuture<android.graphics.Bitmap?>()
+        val location = IntArray(2)
+        content.getLocationInWindow(location)
+        val area = android.graphics.Rect(location[0], location[1], location[0] + content.width, location[1] + content.height)
+        try {
+            android.view.PixelCopy.request(window, area, bitmap, { status ->
+                if (status == android.view.PixelCopy.SUCCESS && hasWindowFocus() && !isDestroyed && KioskState.ownsForegroundTask(taskId)) {
+                    if (!result.complete(bitmap)) bitmap.recycle()
+                } else {
+                    bitmap.recycle()
+                    result.complete(null)
+                }
+            }, content.handler)
+        } catch (error: IllegalArgumentException) {
+            bitmap.recycle()
+            result.complete(null)
+        }
+        return result
+    }
+
+    override fun onLinkAlert(title: String, body: String, ambient: Boolean) { banner(title, body, ambient) }
+
+    override fun onLocalSendNotice(title: String, body: String): Boolean = banner(title, body, false)
+
+    private fun banner(title: String, body: String, ambient: Boolean): Boolean {
+        if (sleeping || isFinishing || isDestroyed || !hasWindowFocus() || !KioskState.ownsForegroundTask(taskId)) return false
+        val container = findViewById<android.widget.FrameLayout>(android.R.id.content)
+        val banner = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
+            setBackgroundColor(Palette.forTheme(host.store.current.theme).bg)
+        }
+        val iconSize = (resources.displayMetrics.density * 72).toInt()
+        if (ambient) banner.addView(android.widget.ImageView(this).apply { setImageResource(android.R.drawable.ic_dialog_info); contentDescription = title }, iconSize, iconSize)
+        for ((value, size) in listOf(title to 32f, body to 18f)) if (value.isNotEmpty()) banner.addView(android.widget.TextView(this).apply {
+            text = value; textSize = size; gravity = android.view.Gravity.CENTER; setTextColor(Palette.forTheme(host.store.current.theme).primary)
+        })
+        container.addView(banner, android.widget.FrameLayout.LayoutParams(-1, -2, if (ambient) android.view.Gravity.CENTER else android.view.Gravity.TOP))
+        banner.postDelayed({ container.removeView(banner) }, 4000)
+        return true
+    }
+
     override fun onUpdates(): Boolean {
         if (sleeping) return false
         if (isFinishing || isDestroyed || !KioskState.ownsForegroundTask(taskId) || miracastModule != null) return false

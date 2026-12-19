@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ThinkOS deck configuration",
+  "$ref": "#/$defs/DeckConfig",
+  "$defs": {
+    "DeckKey": {
+      "type": "string",
+      "minLength": 1,
+      "x-maxUtf8Bytes": 255
+    },
+    "DeckRoles": {
+      "type": "object",
+      "properties": {
+        "home": {
+          "$ref": "#/$defs/DeckKey"
+        },
+        "ambient": {
+          "$ref": "#/$defs/DeckKey"
+        },
+        "sleep": {
+          "$ref": "#/$defs/DeckKey"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "DeckConfig": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeckKey"
+          },
+          "maxItems": 64
+        },
+        "hidden": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeckKey"
+          },
+          "maxItems": 64
+        },
+        "roles": {
+          "$ref": "#/$defs/DeckRoles"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  }
+}

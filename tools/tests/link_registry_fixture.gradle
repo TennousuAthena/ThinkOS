@@ -1,0 +1,17 @@
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.androidComponents.finalizeDsl { android ->
+                def suffix = project.providers.gradleProperty('linkRegistrySuffix').get()
+                assert suffix ==~ /p4reg[a-f0-9]{12}/
+                assert project.providers.gradleProperty('registryFixtureProbe').get() == 'true'
+                android.buildTypes.getByName('regFixture').applicationIdSuffix = '.' + suffix
+                android.defaultConfig.testInstrumentationRunner = 'moe.kiwi.thinkos.LinkRegistryProbe'
+                android.sourceSets.getByName('androidTest').java.setSrcDirs([
+                    project.rootProject.file('../tools/tests/link_registry_probe')
+                ])
+                android.sourceSets.getByName('androidTest').assets.setSrcDirs([])
+            }
+        }
+    }
+}

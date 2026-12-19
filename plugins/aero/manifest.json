@@ -8,6 +8,7 @@
     {
       "id": "main",
       "title": "Aero",
+      "roles": ["home"],
       "view": "views/main.json"
     }
   ]

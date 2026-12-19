@@ -58,6 +58,28 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun galleryDefaultUpgradeKeepsRecordedSourceChoices() {
+        fun gallery(memory: Memory, factorySource: String): SettingsStore {
+            val source = field("source", """{"type":"choice","label":"Source","default":"$factorySource","choices":[{"value":"bing","label":"Daily"},{"value":"local","label":"Local"},{"value":"all","label":"Both"}]}""")
+            return SettingsStore(memory).also { it.register(SettingsScope("gallery", "Gallery", linkedMapOf("source" to source))) }
+        }
+
+        val unrecorded = Memory()
+        val original = gallery(unrecorded, "bing")
+        original.set("gallery", "source", "local")
+        original.set("gallery", "source", "bing")
+        assertFalse(original.hasValue("gallery", "source"))
+        assertEquals("all", gallery(unrecorded, "all").get("gallery", "source"))
+
+        val recorded = Memory()
+        val managed = gallery(recorded, "bing")
+        managed.applyServer(JSONObject("""{"plugins":{"gallery":{"source":"local"}}}"""))
+        managed.set("gallery", "source", "bing")
+        assertTrue(managed.resolved("gallery", "source").overridden)
+        assertEquals("bing", gallery(recorded, "all").get("gallery", "source"))
+    }
+
+    @Test
     fun invalidEditsAreRefusedAndNothingChanges() {
         val settings = store()
         assertEquals("max", assertThrows(SettingError::class.java) { settings.set("weather", "interval", 99) }.code)

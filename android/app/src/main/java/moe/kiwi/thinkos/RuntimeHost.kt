@@ -64,6 +64,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     internal val updates = moe.kiwi.thinkos.update.UpdateRuntime(context, settings, system, store,
         { sensors.touches }, { moe.kiwi.thinkos.update.UpdateScreens(router.settingsOpen, router.onboardingOpen) }) {
         plugins.event(null, "update")
+        notifyCompanionUpdate()
     }
     /** One audio/video session for the whole OS (ADR-022); plugins reach it through `tos.media`. */
     val media: MediaEngine = MediaEngine(context, object : MediaEngine.Listener {
@@ -82,14 +83,26 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     val storagePermission = StoragePermission(context, ::requestStoragePermission)
     /** The brightness, volume and Wi-Fi the control sheet changes (ADR-035); `device` events reach the plugin that holds `system.device`. */
     val device = moe.kiwi.thinkos.device.DeviceControl(context, { levels },
-        onChange = { plugins.event(null, "device") }, onNetworkChange = { moe.kiwi.thinkos.net.PluginHttp.onNetworkChanged(); cast.reconfigure(); returnToSetupWhenOnline() },
+        onChange = { plugins.event(null, "device") }, onNetworkChange = { moe.kiwi.thinkos.net.PluginHttp.onNetworkChanged(); cast.reconfigure(); localsendIfEnabled(); returnToSetupWhenOnline() },
         mode = { store.current.mode.name.lowercase(java.util.Locale.ROOT) },
         manualMode = { value -> requestMode(moe.kiwi.thinkos.core.Mode.valueOf(value.uppercase(java.util.Locale.ROOT))) })
     val plugins: PluginRuntime = PluginRuntime(context, this, settings, media, storagePermission, device, castStatus = { cast.status() })
     private val imageLoader = moe.kiwi.thinkos.image.ImageLoader(context, plugins::imageOwner)
     private val images = moe.kiwi.thinkos.ui.ImageComponents(imageLoader, plugins::imageAuthority)
     private val locationProvider = LocationProvider(settings)
-    val router = DeckRouter(context, store, { pluginId, event, args ->
+    private val deck by lazy {
+        val defaults = context.assets.open("deck/defaults.json").bufferedReader().use { it.readText() }
+        moe.kiwi.thinkos.core.DeckLayout(File(context.filesDir, "deck.json"),
+            moe.kiwi.thinkos.link.LinkDeckDefaults.fromJson(JSONObject(defaults)), plugins::pageTitle, ::onDeckChanged)
+    }
+    private fun onDeckChanged() {
+        mainHandler.post {
+            if (linkRuntime.isInitialized()) link.deckChanged()
+            if (router.settingsOpen) plugins.event(null, "link")
+            notifyObservers<RendererObserver> { it.onDeckLayout() }
+        }
+    }
+    val router = DeckRouter(context, store, deck, { pluginId, event, args ->
         if (event == "page.leave") onPractice(pluginId, null, "")
         if (event == "variant" || event == "page.enter") {
             if (args.length() > 1) plugins.setVariant(pluginId, args.optString(1))
@@ -114,6 +127,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
             device.onModeChanged()
             media.onModeChanged()
             cast.onModeChanged()
+            localsendIfEnabled()
             notifyObservers<DisplayObserver> { it.onDisplayMode(store.current.mode) }
         }
         if (event == "attention" && args.optString(0).equals("ASLEEP", ignoreCase = true)) {
@@ -184,6 +198,49 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
             if (moe.kiwi.thinkos.shell.KioskState.foreign) moe.kiwi.thinkos.shell.ForegroundTask.restore(context, "cast return")
         }) {
         plugins.event(null, "cast")
+    }
+
+    @Volatile private var linkFrameReady = false
+    private val linkRuntime = lazy {
+        val device = moe.kiwi.thinkos.link.LinkDeviceRuntime(context, store, media, levels, { updates.snapshot() },
+            { name -> notifyObservers<NavigationObserver> { it.onLinkIdentify(name) } },
+            { id, src -> imageLoader.currentOriginal(id, src, moe.kiwi.thinkos.link.LinkLimits.artBytes) },
+            { sensors.touch() }, { mode -> if (mode == "auto") sensors.clearMode() else sensors.setMode(moe.kiwi.thinkos.core.Mode.valueOf(mode.uppercase(java.util.Locale.ROOT))) },
+            { key -> if (router.settingsOpen || router.onboardingOpen || router.navigablePages.none { it.key == key }) false else { router.open(key); true } },
+            { title, body, ambient -> notifyObservers<NavigationObserver> { it.onLinkAlert(title, body, ambient) } },
+            { observers.filterIsInstance<NavigationObserver>().firstNotNullOfOrNull { it.onLinkCapture() } },
+            { plugins.linkCommands }, plugins::linkCommand)
+        moe.kiwi.thinkos.link.LinkHost(context, settings, system, device, deck, { store.current.safeMode }, plugins, updates, plugins.describer, { cast.status()["miracastModule"] == true }, {
+            router.settingsOpen && store.current.mode != moe.kiwi.thinkos.core.Mode.SLEEP && observerHandles<NavigationObserver> { it.onLinkPairing() }
+        }, { plugins.event(null, "link") }, { root -> plugins.event(null, "library", JSONArray().put(root)) })
+    }
+    internal val link get() = linkRuntime.value
+
+    /** LocalSend (docs/51): phones that run LocalSend can send media to this device. Built only once it has been switched on. */
+    private val localsendRuntime = lazy {
+        moe.kiwi.thinkos.localsend.LocalSendHost(context, system, { store.current.mode == moe.kiwi.thinkos.core.Mode.SLEEP },
+            { root -> plugins.event(null, "library", JSONArray().put(root)) },
+            { observerHandles<NavigationObserver> { it.onLocalSendPrompt() } },
+            { title, body -> observerHandles<NavigationObserver> { it.onLocalSendNotice(title, body) } })
+    }
+    internal val localsend get() = localsendRuntime.value
+
+    /** Applies LocalSend after a change that matters to it (settings, network, mode). Nothing happens before the first frame or while it was never on. */
+    private fun localsendIfEnabled() {
+        if (linkFrameReady && (system.localsendEnabled || localsendRuntime.isInitialized())) localsend.reconfigure()
+    }
+
+    fun linkAfterFirstFrame() {
+        linkFrameReady = true
+        if (system.linkEnabled) link.reconfigure()
+        localsendIfEnabled()
+    }
+
+    override fun layoutConfigured() = deck.configured
+    override fun resetLayout() = deck.reset()
+
+    override fun onLinkManagement(method: String, arg: Any?, reply: (Any?, String?) -> Unit) {
+        if (linkFrameReady) link.management(method, arg, reply) else reply(null, "unavailable")
     }
 
     /** UI → plugin events and the way out of the settings page. */
@@ -275,6 +332,9 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
                 }) mainHandler.post { sensors.refreshBrightness() }
             if (scope == SettingsStore.SYSTEM && keys.any { it == SystemSettings.Keys.TILES_LIVE || it == SystemSettings.Keys.TILES_INTERVAL || it == SystemSettings.Keys.TILES_BACKGROUND }) mainHandler.post { notifyObservers<RendererObserver> { it.onRenderSettingsChanged() } }
             if (scope == SettingsStore.SYSTEM && keys.any { it.startsWith("cast.") }) cast.reconfigure()
+            if (scope == SettingsStore.SYSTEM && keys.any { it.startsWith("localsend.") || it == SystemSettings.Keys.CAST_NAME }) localsendIfEnabled()
+            if (linkFrameReady && scope == SettingsStore.SYSTEM && keys.any { it.startsWith("link.") || it == SystemSettings.Keys.CAST_NAME } &&
+                (system.linkEnabled || linkRuntime.isInitialized())) link.reconfigure()
             if (scope == SettingsStore.SYSTEM && SystemSettings.Keys.CLOCK_MOTION in keys) MotionPrefs.clock = system.clockMotion
             if (scope == SettingsStore.SYSTEM && SystemSettings.Keys.ORIENTATION in keys) mainHandler.post { applyOrientationSetting() }
             if (scope == SettingsStore.SYSTEM && (SystemSettings.Keys.KIOSK_LOCK in keys || SystemSettings.Keys.PANEL_ENABLED in keys)) {
@@ -387,6 +447,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
         this.widgets = widgets
         states.keys.retainAll((pages.map { it.pluginId } + widgets.map { it.pluginId }).toSet())
         router.setPages(pages)
+        onRegistryChanged()
         if (!router.onboardingOpen) practice = null
         notifyObservers<RendererObserver> { it.onCatalog(pages, widgets) }
     }
@@ -461,6 +522,8 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     override fun onPluginConsent(request: moe.kiwi.thinkos.plugin.RegistryConsent, result: (Boolean) -> Unit) {
         if (!observerHandles<NavigationObserver> { it.onPluginConsent(request, result) }) result(false)
     }
+    private fun notifyCompanionUpdate() { if (linkRuntime.isInitialized()) link.updateChanged() }
+    override fun onRegistryChanged() { if (linkRuntime.isInitialized()) link.pluginsChanged() }
     override fun registryVisible(id: String): Boolean = router.currentPage?.pluginId == id
     override fun onboardingStatus(): Map<String, Any?> = mapOf("version" to moe.kiwi.thinkos.core.OnboardingPolicy.VERSION, "active" to router.onboardingOpen,
         "updater" to false, "greeting_seconds" to system.onboardingGreetingSeconds)
@@ -540,6 +603,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
         router.requestFocus(pageKey, live, release, answersTap, backFrom)
     }
     override fun onError(pluginId: String, message: String) {
+        moe.kiwi.thinkos.link.LinkHistory.add("plugin.error")
         Log.e("ThinkOS", "[plugin:$pluginId] $message")
         notifyObservers<DiagnosticObserver> { it.onError(pluginId, message) }
     }

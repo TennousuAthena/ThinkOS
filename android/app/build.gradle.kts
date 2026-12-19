@@ -81,7 +81,12 @@ android {
         create("regFixture") {
             initWith(getByName("debug"))
             isDebuggable = true
-            applicationIdSuffix = ".regfixture"
+            // `-PfixtureIdSuffix=.name` installs a second, independent copy next to an existing fixture (LocalSend device test);
+            // the default stays the REG-2b id.
+            applicationIdSuffix = providers.gradleProperty("fixtureIdSuffix").orElse(".regfixture").get()
+                .also { require(Regex("\\.[a-z][a-z0-9]{2,19}").matches(it)) { "fixtureIdSuffix must look like .name" } }
+            // The label in the apps grid; `-PfixtureLabel=...` tells a second copy from the REG-2b one.
+            manifestPlaceholders["fixtureLabel"] = providers.gradleProperty("fixtureLabel").orElse("ThinkOS REG 验收").get()
             matchingFallbacks += listOf("debug")
         }
         release {
@@ -145,6 +150,7 @@ if (callProbeEnabled) tasks.matching { it.name.startsWith("merge") && it.name.en
     .configureEach { dependsOn(prepareCallProbeAar) }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     if (callProbeEnabled) add("androidTestImplementation",
         files(callProbeDirectory.map { it.file("aar/webrtc-call-probe.aar") }).builtBy(prepareCallProbeAar))
     // Native code in this APK is restricted to armeabi-v7a.
@@ -200,6 +206,10 @@ val syncSettingsSchema by tasks.registering(Sync::class) {
     into("build/generated/shared-assets/settings")
 }
 // Keep the APK's legal texts byte-for-byte identical to the repository originals.
+val syncDeck by tasks.registering(Sync::class) {
+    from("../../shared/deck") { include("defaults.json") }
+    into("build/generated/shared-assets/deck")
+}
 val syncLegal by tasks.registering(Sync::class) {
     from("../..") { include("LICENSE", "LICENSE-GPL-3.0.md", "LICENSE-APACHE-2.0.txt", "LICENSE-MPL-2.0.txt", "THIRD_PARTY_NOTICES.md") }
     into("build/generated/shared-assets/legal")
@@ -226,5 +236,5 @@ val generateRegistryFixtureAssets by tasks.registering(Exec::class) {
 }
 tasks.matching { it.name == "mergeRegFixtureAssets" }.configureEach { dependsOn(generateRegistryFixtureAssets) }
 tasks.named("preBuild") {
-    dependsOn(generatePluginSchema, packagePlugins, syncTzdata, syncSettingsSchema, syncLegal, checkRegistryFixtureTrustIsolation)
+    dependsOn(generatePluginSchema, packagePlugins, syncTzdata, syncSettingsSchema, syncDeck, syncLegal, checkRegistryFixtureTrustIsolation)
 }

@@ -1,0 +1,43 @@
+name: thinkos_companion
+description: 局域网中的 ThinkOS 伙伴。
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  thinkos_link:
+    path: ../packages/thinkos_link
+  nsd: 5.0.1
+  camera: 0.12.2
+  zxing2: 0.2.4
+  file_selector: 1.1.0
+  desktop_drop: 0.8.0
+  photo_manager: 3.12.0
+  path_provider: 2.1.6
+  crypto: 3.0.7
+  image: 4.10.1
+  flutter_secure_storage: 11.2.0
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: fonts/Roboto-Regular.ttf
+    - family: CompanionWeb
+      fonts:
+        - asset: fonts/CompanionWeb.ttf
+  assets:
+    - fonts/OFL.txt
+    - fonts/Roboto-LICENSE.txt

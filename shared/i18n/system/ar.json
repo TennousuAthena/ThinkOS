@@ -1,4 +1,11 @@
 {
+  "setting_section_link": "الأجهزة المقترنة",
+  "setting_link_enabled": "السماح بالاتصال",
+  "setting_link_port": "المنفذ",
+  "setting_link_storage_reserve_mb": "المساحة المحجوزة",
+  "link_pair": "إقران",
+  "link_cancel": "إلغاء",
+  "link_paired": "الأجهزة المقترنة",
   "app_name": "ThinkOS",
   "service_channel": "الجهاز قيد التشغيل",
   "service_title": "ThinkOS قيد التشغيل",
@@ -397,5 +404,19 @@
   "feature_module_changed": "تغيّر محتوى التحديث",
   "feature_module_apk": "ThinkOS %1$s (%2$s)",
   "feature_module_apk_unchanged": "الاحتفاظ بالتطبيق الحالي",
-  "feature_module_checking": "جارٍ التحقق من مكوّنات النظام"
+  "feature_module_checking": "جارٍ التحقق من مكوّنات النظام",
+  "setting_localsend_enabled": "LocalSend",
+  "setting_localsend_enabled_warn": "يمكن لأي شخص على هذه الشبكة طلب إرسال ملفات",
+  "setting_localsend_port": "منفذ LocalSend",
+  "localsend_accept": "قبول",
+  "localsend_decline": "رفض",
+  "localsend_cancel": "إلغاء",
+  "localsend_received": "الملفات المستلمة: {1}",
+  "localsend_count": "الملفات: {1}",
+  "localsend_more": "{1} أخرى",
+  "localsend_skipped": "غير مدعوم: {1}",
+  "localsend_nothing": "فارغ أو أكبر من 4 GB",
+  "localsend_no_space": "مساحة التخزين غير كافية",
+  "localsend_timeout": "لا رد، تم الرفض",
+  "localsend_not_front": "ThinkOS ليس في المقدمة، تم الرفض"
 }

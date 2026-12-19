@@ -170,6 +170,7 @@ launch 05 "$BIN_CACHE/player-test" "$REPO_ROOT/tools/tests/radio_test.lua" "$REP
 launch 06 "$REPO_ROOT/tools/tests/iptv_native.sh"
 launch 07 "$LUA_CACHE/lua" "$REPO_ROOT/tools/tests/settings_feedback_test.lua" "$REPO_ROOT/plugins/settings/main.lua"
 launch 08 "$LUA_CACHE/lua" "$REPO_ROOT/tools/tests/settings_navigation_test.lua" "$REPO_ROOT/plugins/settings/main.lua"
+launch 15 env JAVA_HOME="$JAVA_TEST_HOME" python3 "$TEST_DIR/link_place_timezone.py" "$LUA_CACHE/lua"
 launch 09 "$LUA_CACHE/lua" "$REPO_ROOT/tools/tests/apps_test.lua" "$REPO_ROOT/plugins/apps/main.lua"
 launch 10 "$LUA_CACHE/lua" "$REPO_ROOT/tools/tests/welcome_test.lua" "$REPO_ROOT/plugins/welcome/main.lua"
 launch 11 "$LUA_CACHE/lua" "$REPO_ROOT/tools/tests/panel_test.lua" "$REPO_ROOT/plugins/panel/main.lua"

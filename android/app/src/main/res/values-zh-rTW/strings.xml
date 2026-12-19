@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GENERATED from shared/i18n/system by tools/gen_android_strings.py - DO NOT EDIT -->
 <resources>
+    <string name="setting_section_link">ThinkOS 夥伴</string>
+    <string name="setting_link_enabled">啟用夥伴連線</string>
+    <string name="setting_link_port">連接埠</string>
+    <string name="setting_link_storage_reserve_mb">保留空間</string>
+    <string name="link_pair">配對</string>
+    <string name="link_cancel">取消</string>
+    <string name="link_paired">已配對</string>
     <string name="app_name">ThinkOS</string>
     <string name="service_channel">裝置運作中</string>
     <string name="service_title">ThinkOS 正在運行</string>
@@ -400,4 +407,18 @@
     <string name="feature_module_apk">ThinkOS %1$s（%2$s）</string>
     <string name="feature_module_apk_unchanged">保留目前的應用程式</string>
     <string name="feature_module_checking">正在檢查元件</string>
+    <string name="setting_localsend_enabled">LocalSend</string>
+    <string name="setting_localsend_enabled_warn">同一網路中的任何人都能要求傳送檔案</string>
+    <string name="setting_localsend_port">LocalSend 連接埠</string>
+    <string name="localsend_accept">接收</string>
+    <string name="localsend_decline">拒絕</string>
+    <string name="localsend_cancel">取消</string>
+    <string name="localsend_received">已收到 %1$s 個檔案</string>
+    <string name="localsend_count">%1$s 個檔案</string>
+    <string name="localsend_more">另有 %1$s 個</string>
+    <string name="localsend_skipped">%1$s 個檔案不支援</string>
+    <string name="localsend_nothing">檔案為空或超過 4 GB</string>
+    <string name="localsend_no_space">儲存空間不足</string>
+    <string name="localsend_timeout">沒有回應，已拒絕</string>
+    <string name="localsend_not_front">ThinkOS 不在前景，已拒絕</string>
 </resources>

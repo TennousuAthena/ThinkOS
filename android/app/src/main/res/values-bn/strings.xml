@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GENERATED from shared/i18n/system by tools/gen_android_strings.py - DO NOT EDIT -->
 <resources>
+    <string name="setting_section_link">সহযোগী ডিভাইস</string>
+    <string name="setting_link_enabled">সংযোগ চালু করুন</string>
+    <string name="setting_link_port">পোর্ট</string>
+    <string name="setting_link_storage_reserve_mb">সংরক্ষিত জায়গা</string>
+    <string name="link_pair">যুক্ত করুন</string>
+    <string name="link_cancel">বাতিল</string>
+    <string name="link_paired">যুক্ত ডিভাইস</string>
     <string name="app_name">ThinkOS</string>
     <string name="service_channel">ডিভাইস চলছে</string>
     <string name="service_title">ThinkOS চলছে</string>
@@ -400,4 +407,18 @@
     <string name="feature_module_apk">ThinkOS %1$s (%2$s)</string>
     <string name="feature_module_apk_unchanged">বর্তমান অ্যাপ রাখুন</string>
     <string name="feature_module_checking">সিস্টেমের উপাদান পরীক্ষা করা হচ্ছে</string>
+    <string name="setting_localsend_enabled">LocalSend</string>
+    <string name="setting_localsend_enabled_warn">এই নেটওয়ার্কের যে কেউ ফাইল পাঠানোর অনুরোধ করতে পারে</string>
+    <string name="setting_localsend_port">LocalSend পোর্ট</string>
+    <string name="localsend_accept">গ্রহণ করুন</string>
+    <string name="localsend_decline">প্রত্যাখ্যান করুন</string>
+    <string name="localsend_cancel">বাতিল করুন</string>
+    <string name="localsend_received">প্রাপ্ত ফাইল: %1$s</string>
+    <string name="localsend_count">ফাইল: %1$s</string>
+    <string name="localsend_more">আরও %1$sটি</string>
+    <string name="localsend_skipped">অসমর্থিত: %1$s</string>
+    <string name="localsend_nothing">খালি বা 4 GB-এর বেশি</string>
+    <string name="localsend_no_space">পর্যাপ্ত স্টোরেজ নেই</string>
+    <string name="localsend_timeout">উত্তর নেই, প্রত্যাখ্যাত</string>
+    <string name="localsend_not_front">ThinkOS সামনে নেই, প্রত্যাখ্যাত</string>
 </resources>

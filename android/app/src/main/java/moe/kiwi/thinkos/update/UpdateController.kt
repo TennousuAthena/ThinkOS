@@ -42,7 +42,7 @@ internal class UpdateController(
     }
     enum class Action { CHECK, DOWNLOAD, INSTALL }
     class Unconfigured(val code: String) : Exception()
-    private data class Request(val action: Action, val tap: Long, val policy: UpdatePolicy, val accepted: CompletableDeferred<Boolean>)
+    private data class Request(val action: Action, val policy: UpdatePolicy, val admitted: () -> Boolean, val accepted: CompletableDeferred<Boolean>)
     private data class NativeRequest(val owner: String, val tap: Long, val policy: UpdatePolicy, val installing: Boolean,
                                      val body: suspend (Work) -> Unit, val accepted: CompletableDeferred<Boolean>)
     private val nativeRequests = Channel<NativeRequest>(1)
@@ -78,10 +78,16 @@ internal class UpdateController(
 
     /** The UI/API adapter supplies its real user-tap timestamp, never 'now' on
      * behalf of a plugin. Check twice so a queued or old-channel tap cannot run. */
-    suspend fun manual(action: Action, tapElapsed: Long): Boolean {
+    suspend fun manual(action: Action, tapElapsed: Long): Boolean = enqueue(action) { policy.value.fresh(tapElapsed, elapsed()) }
+
+    suspend fun companion(download: Boolean, allowed: () -> Boolean): Boolean = enqueue(if (download) Action.DOWNLOAD else Action.CHECK) {
+        allowed() && (!download || environment.value.let { !it.video && !it.casting })
+    }
+
+    private suspend fun enqueue(action: Action, admitted: () -> Boolean): Boolean {
         val current = policy.value
-        if (!ordinaryReady || nativeLease != null || runner?.isActive != true || !status.value.configured || !current.fresh(tapElapsed, elapsed())) return false
-        val request = Request(action, tapElapsed, current.copy(enabled = true), CompletableDeferred())
+        if (!ordinaryReady || nativeLease != null || runner?.isActive != true || !status.value.configured || !admitted()) return false
+        val request = Request(action, current.copy(enabled = true), admitted, CompletableDeferred())
         if (!requests.trySend(request).isSuccess) return false
         return try { request.accepted.await() } finally { request.accepted.cancel() }
     }
@@ -242,7 +248,7 @@ internal class UpdateController(
                 select<Unit> {
                     requests.onReceive { request ->
                         try {
-                            val valid = ordinaryReady && nativeLease == null && !request.accepted.isCancelled && request.policy == current && current.fresh(request.tap, elapsed()) &&
+                            val valid = ordinaryReady && nativeLease == null && !request.accepted.isCancelled && request.policy == current && request.admitted() &&
                                 (request.action != Action.CHECK || current.sources.isNotEmpty()) &&
                                 (request.action != Action.DOWNLOAD || environment.value.allows(true)) &&
                                 (request.action != Action.INSTALL || work.installable && environment.value.allowsInstall() && work.status.value.phase == "READY") &&
@@ -251,7 +257,7 @@ internal class UpdateController(
                             else {
                                 operation?.cancelAndJoin(); operation = null
                                 // Cancellation/IO cleanup can outlast the five-second window.
-                                if (!current.fresh(request.tap, elapsed())) request.accepted.complete(false)
+                                if (request.accepted.isCancelled || !request.admitted()) request.accepted.complete(false)
                                 else { begin(request.action, true); request.accepted.complete(true) }
                             }
                         } finally {

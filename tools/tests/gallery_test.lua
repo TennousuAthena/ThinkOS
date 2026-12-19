@@ -53,3 +53,12 @@ f.suspend=false; assert(coroutine.resume(job))
 assert(f.scans==2)
 for i=1,#f.states-1 do assert(f.states[i].cover~="file:///stale.jpg") end
 print("PASS gallery in-flight directory change discards stale response and rescans")
+
+f=fixture(); f.suspend=true
+local scanning=coroutine.create(function() f.event("library","pictures") end)
+assert(coroutine.resume(scanning) and f.scans==1)
+for index=1,300 do f.event("library","pictures") end
+assert(f.scans==1)
+f.suspend=false; assert(coroutine.resume(scanning))
+assert(coroutine.status(scanning)=="dead" and f.scans==2 and #f.state.photos==2)
+print("PASS 300 picture events during an active gallery scan cause one trailing scan")

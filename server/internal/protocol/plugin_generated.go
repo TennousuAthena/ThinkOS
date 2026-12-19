@@ -444,7 +444,7 @@ type SchemaApp struct {
 	Listed *bool `json:"listed,omitempty"`
 }
 
-const PluginAPI = 12
+const PluginAPI = 15
 
 var renderComponentTypes = map[string]int{"text": 1, "icon": 1, "clock": 1, "form": 1, "progress": 2, "chart": 2, "list": 2, "daylight": 2, "moon": 2, "image": 3, "carousel": 3, "controls": 7, "video": 7, "seekbar": 7, "nowplaying": 8, "tv": 8, "tabs": 8, "slider": 8, "toggle": 8, "grid": 8}
 
@@ -456,7 +456,7 @@ var renderTemplates = map[string]int{"glance": 1, "tile": 4}
 
 var renderPageRoles = map[string]int{"launcher": 9, "onboarding": 10}
 
-var renderPermissions = map[string]int{"system.update": 10, "system.plugins": 10}
+var renderPermissions = map[string]int{"system.update": 10, "system.plugins": 10, "system.link": 13}
 
 var renderLayoutSlots = map[string]int{"panel.update": 10, "form.hero": 10, "split.over": 11, "split.under": 11}
 

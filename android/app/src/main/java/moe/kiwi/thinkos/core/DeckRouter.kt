@@ -9,9 +9,10 @@ import moe.kiwi.thinkos.plugin.PluginPage
 import org.json.JSONArray
 import org.json.JSONObject
 
-class DeckRouter(
+class DeckRouter internal constructor(
     context: Context,
     private val store: Store,
+    private val layout: DeckLayout,
     private val onPageEvent: (String, String, JSONArray) -> Unit = { _, _, _ -> },
     /** How long AMBIENT lasts before the `ambient` role page appears; a system setting. */
     private val ambientDelayMillis: () -> Long = { 300_000L },
@@ -45,7 +46,7 @@ class DeckRouter(
     private fun noteHomeRequest() { if (onboardingDone() >= OnboardingPolicy.VERSION) onboardingEntry.homeRequested() }
     private val ambientRole = Runnable {
         if (store.current.attention == Attention.AMBIENT && store.current.theme != Theme.NIGHT && !nav.has(NavStack.Kind.TAKEOVER) && !settingsOpen && !onboardingOpen) {
-            pages.firstOrNull { "ambient" in it.roles }?.let { showBase(it, reason = "system") }
+            ambientPage?.let { showBase(it, reason = "system") }
         }
     }
     val currentPage get() = pages.firstOrNull { it.key == store.current.deck.page }
@@ -53,15 +54,20 @@ class DeckRouter(
     /** The page the control sheet shows: the page that holds the `panel` role (ADR-035). It is an overlay, never in the deck. */
     val panelPage: PluginPage? get() = pages.firstOrNull { "panel" in it.roles }
     val launcherPage: PluginPage? get() = pages.firstOrNull { "launcher" in it.roles }
-    val homePage: PluginPage? get() = pages.firstOrNull { "home" in it.roles }
+    private val effective get() = layout.effective(store.current.safeMode)
+    private var byKey = emptyMap<String, PluginPage>()
+    val homePage: PluginPage? get() = byKey[effective.roles.home]
+    private val ambientPage get() = byKey[effective.roles.ambient]
+    private val sleepPage get() = byKey[effective.roles.sleep]
+
+    private fun nightHidden(page: PluginPage) = "ambient" in page.roles && page.key != effective.roles.sleep
+
+    private fun pageForTheme(page: PluginPage): PluginPage? =
+        if (store.current.theme == Theme.NIGHT && nightHidden(page)) sleepPage else page
 
     /** Pages reachable by swiping. The settings page is entered by long press and is never in the sequence. */
-    val navigablePages: List<PluginPage> get() = pages.filter {
-        "settings" !in it.roles && "panel" !in it.roles && "onboarding" !in it.roles && (store.current.theme != Theme.NIGHT || "ambient" !in it.roles) &&
-            // A live page is entered by its plugin (a film, an alarm), never by swiping through the deck.
-            (!it.live || it.key == store.current.deck.page) &&
-            // An app's page is entered from a tile or the app list; the sequence stays as short as it was without apps.
-            (!it.app || it.key == store.current.deck.page)
+    val navigablePages: List<PluginPage> get() = effective.order.mapNotNull(byKey::get).filterNot {
+        store.current.theme == Theme.NIGHT && nightHidden(it)
     }
 
     /** Something is layered over the swipe sequence, so Back has somewhere to go. */
@@ -80,8 +86,8 @@ class DeckRouter(
         handler.removeCallbacks(ambientRole)
         if (onboardingOpen) return
         if (theme == Theme.NIGHT) {
-            if (!settingsOpen && currentPage?.roles?.contains("ambient") == true) {
-                pages.firstOrNull { "sleep" in it.roles }?.let { showBase(it, reason = "system") }
+            if (!settingsOpen && currentPage?.let(::nightHidden) == true) {
+                sleepPage?.let { showBase(it, reason = "system") }
             }
         } else if (store.current.attention == Attention.AMBIENT && !settingsOpen) handler.postDelayed(ambientRole, ambientDelayMillis())
     }
@@ -132,6 +138,8 @@ class DeckRouter(
 
     fun setPages(next: List<PluginPage>) {
         pages = next
+        byKey = next.associateBy { it.key }
+        layout.catalog(next)
         if (next.isEmpty()) { nav.clear(); store.update { it.copy(deck = DeckState()) }; return }
         // A plugin that vanished (removed, disabled, crashed) takes its layers with it, the settings page included.
         val wasSettings = settingsOpen
@@ -140,7 +148,7 @@ class DeckRouter(
         apply(change, -1, "gone")
         val current = currentPage
         val start = navigablePages
-        if (current == null) select(start.firstOrNull { "home" in it.roles } ?: start.firstOrNull() ?: next.first(), 0, false)
+        if (current == null) select(homePage ?: start.firstOrNull() ?: next.first(), 0, false)
         else if (store.current.deck.variant !in current.variants && current.variants.isNotEmpty()) select(current, 0, false)
         if (onboardingEntry.claimInitialCatalog()) {
             if (!store.current.safeMode && shouldStartOnboarding() && openOnboarding("continue")) onOnboardingPrompt()
@@ -167,8 +175,10 @@ class DeckRouter(
     }
     fun previewPage(delta: Int): PluginPage? {
         val deck = navigablePages
-        if (deck.size < 2 || !nav.isEmpty) return null
-        val index = deck.indexOfFirst { it.key == store.current.deck.page }.coerceAtLeast(0)
+        if (!nav.isEmpty || deck.isEmpty()) return null
+        val index = deck.indexOfFirst { it.key == store.current.deck.page }
+        if (index < 0) return if (delta < 0) deck.last() else deck.first()
+        if (deck.size == 1) return null
         return deck[Math.floorMod(index + delta, deck.size)]
     }
     fun previewDeckPages(deltas: IntArray): List<PluginPage> {
@@ -190,11 +200,9 @@ class DeckRouter(
         return stored?.takeIf { it in page.variants } ?: page.variants.firstOrNull() ?: "digital"
     }
     fun navigate(delta: Int) {
-        val deck = navigablePages
-        if (deck.size < 2 || !nav.isEmpty) return
+        val target = previewPage(delta) ?: return
         lastLocal = SystemClock.elapsedRealtime()
-        val index = deck.indexOfFirst { it.key == store.current.deck.page }.coerceAtLeast(0)
-        select(deck[Math.floorMod(index + delta, deck.size)], delta, false, reason = "swipe")
+        select(target, delta, false, reason = "swipe")
     }
 
     /** A tile or card was tapped. An app (or a page that is only ever a layer) goes over what is on screen; anything else is a step along the sequence. */
@@ -359,9 +367,9 @@ class DeckRouter(
         if (settingsOpen || onboardingOpen) return
         if (level == Attention.AMBIENT) handler.postDelayed(ambientRole, ambientDelayMillis())
         when {
-            level == Attention.ASLEEP -> pages.firstOrNull { "sleep" in it.roles }?.let { showBase(it) }
+            level == Attention.ASLEEP -> sleepPage?.let { showBase(it) }
             // Waking from sleep goes home, unless a live page already has the screen (a film started while it slept).
-            wasAsleep && currentPage?.live != true -> pages.firstOrNull { "home" in it.roles }?.let { showBase(it) }
+            wasAsleep && currentPage?.live != true -> homePage?.let { showBase(it) }
         }
     }
 
@@ -389,7 +397,10 @@ class DeckRouter(
     /** A page of the sequence replaces everything layered over it (waking, sleeping, the ambient role). */
     private fun showBase(page: PluginPage, reason: String = "system") {
         nav.clear()
-        select(page, 0, false, reason = reason)
+        val target = pageForTheme(page) ?: return
+        val roles = effective.roles
+        if (target.key == store.current.deck.page && target.key == roles.ambient && target.key == roles.sleep) return
+        select(target, 0, false, reason = reason)
     }
 
     /** Shows what [change] left on screen. A page that is gone is replaced by home. */
@@ -402,7 +413,7 @@ class DeckRouter(
                 else apply(NavStack.Change.Home, direction, reason)
             }
             is NavStack.Change.Home -> {
-                val home = navigablePages.firstOrNull { "home" in it.roles } ?: navigablePages.firstOrNull() ?: return
+                val home = homePage ?: navigablePages.firstOrNull() ?: return
                 select(home, direction, false, reason = reason)
             }
         }
@@ -410,8 +421,9 @@ class DeckRouter(
 
     private fun select(page: PluginPage, direction: Int, vertical: Boolean, forcedVariant: String? = null, params: JSONObject? = null, reason: String = "system", transition: Transition = Transition.SLIDE) {
         if (!onboardingOpen) handler.removeCallbacks(onboardingIdle)
-        if (store.current.theme == Theme.NIGHT && "ambient" in page.roles) {
-            pages.firstOrNull { "sleep" in it.roles && "ambient" !in it.roles }?.let { select(it, direction, false) }
+        val target = pageForTheme(page) ?: return
+        if (target !== page) {
+            select(target, direction, false, reason = reason)
             return
         }
         val old = currentPage
