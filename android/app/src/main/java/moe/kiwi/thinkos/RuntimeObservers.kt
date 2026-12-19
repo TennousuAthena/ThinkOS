@@ -19,6 +19,8 @@ interface RendererObserver : RuntimeObserver {
 
 interface DisplayObserver : RuntimeObserver {
     fun onSleepBacklightSettingChanged() {}
+    /** Attention fell to ambient or asleep: close a question nobody is answering. */
+    fun onUnattended() {}
     fun onDisplayMode(mode: moe.kiwi.thinkos.core.Mode) {}
     fun onBrightness(value: Float)
     fun onOrientationRequest(value: Int) {}
@@ -50,6 +52,8 @@ interface NavigationObserver : RuntimeObserver {
     fun onUpdates(): Boolean = false
     /** Missing optional casting component: only native controls can prepare/approve. */
     fun onMiracastFeature(expectedRevision: Long): Boolean = false
+    /** True when the foreground Activity is showing the sleep explanation; [confirmed] runs only if the person agrees. */
+    fun onSleepIntro(confirmed: () -> Unit): Boolean = false
 }
 
 interface StoragePermissionObserver : RuntimeObserver {

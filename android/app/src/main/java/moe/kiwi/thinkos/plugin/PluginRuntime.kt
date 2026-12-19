@@ -89,6 +89,8 @@ class PluginRuntime(
         fun onOpenUpdates(): Boolean = false
         /** Public settings may request a native prompt, never installation approval. */
         fun onEnableMiracast(): Boolean = false
+        /** True means the host explains sleep first and turns the schedule on itself if the person agrees. */
+        fun onAskSleepSchedule(): Boolean = false
         /** Returns cancellation for the admission task, not an installer/IO handle. */
         fun onUpdateAction(action: String, tapElapsed: Long, result: (Boolean, String?) -> Unit): (() -> Unit)? {
             result(false, "unavailable"); return null
@@ -837,6 +839,11 @@ class PluginRuntime(
             if (scope == SettingsStore.SYSTEM && values[SystemSettings.Keys.CAST_MIRACAST] == true &&
                 settings.get(scope, SystemSettings.Keys.CAST_MIRACAST) != true && !callbacks.onEnableMiracast())
                 throw SettingError("feature_pending", message = app.getString(moe.kiwi.thinkos.R.string.feature_module_checking))
+            // Refused without a message: the native screen that follows says everything.
+            if (scope == SettingsStore.SYSTEM && moe.kiwi.thinkos.core.SleepIntro.beforeSchedule(values[SystemSettings.Keys.SLEEP_ENABLED],
+                    settings.get(scope, SystemSettings.Keys.SLEEP_ENABLED), settings.get(scope, SystemSettings.Keys.SLEEP_INTRO_SEEN) == true) &&
+                callbacks.onAskSleepSchedule())
+                throw SettingError("confirm_pending", message = "")
         }
         override fun call(instance: Instance, method: String, args: Array<Any?>, taskId: Int): Any? {
             val bundle = instance.bundle

@@ -363,6 +363,11 @@
     <string name="setting_mode_engaged_delay_s">Interaction delay limit</string>
     <string name="setting_sleep_start_delay_s">Sleep delay limit</string>
     <string name="setting_sleep_tap_reset_s">Tap reset gap</string>
+    <string name="setting_sleep_intro_seen">Sleep intro seen</string>
+    <string name="sleep_intro_title">Sleep mode</string>
+    <string name="sleep_intro_purpose">For the night: black screen, no sound</string>
+    <string name="sleep_intro_exit">Tap 6 times in a row to exit for now</string>
+    <string name="sleep_intro_confirm">Start sleep</string>
     <string name="setting_redshift_dark_dwell_s">Dark light dwell</string>
     <string name="setting_redshift_window_dwell_s">Mode window dwell</string>
     <string name="setting_redshift_polar_start">Polar redshift starts</string>

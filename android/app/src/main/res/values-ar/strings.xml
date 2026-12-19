@@ -363,6 +363,11 @@
     <string name="setting_mode_engaged_delay_s">حد تأجيل التفاعل</string>
     <string name="setting_sleep_start_delay_s">حد تأجيل النوم</string>
     <string name="setting_sleep_tap_reset_s">مهلة إعادة عدّ النقرات</string>
+    <string name="setting_sleep_intro_seen">تمت قراءة شرح النوم</string>
+    <string name="sleep_intro_title">وضع النوم</string>
+    <string name="sleep_intro_purpose">لليل: شاشة سوداء بلا صوت</string>
+    <string name="sleep_intro_exit">انقر 6 مرات متتالية للخروج مؤقتًا</string>
+    <string name="sleep_intro_confirm">بدء النوم</string>
     <string name="setting_redshift_dark_dwell_s">مدة الظلام</string>
     <string name="setting_redshift_window_dwell_s">مدة نافذة الوضع</string>
     <string name="setting_redshift_polar_start">بدء الأحمر القطبي</string>

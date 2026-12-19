@@ -363,6 +363,11 @@
     <string name="setting_mode_engaged_delay_s">交互推迟上限</string>
     <string name="setting_sleep_start_delay_s">睡眠推迟上限</string>
     <string name="setting_sleep_tap_reset_s">点按清零间隔</string>
+    <string name="setting_sleep_intro_seen">睡眠说明已读</string>
+    <string name="sleep_intro_title">睡眠模式</string>
+    <string name="sleep_intro_purpose">夜间使用，屏幕全黑并静音</string>
+    <string name="sleep_intro_exit">连续点屏幕 6 下临时退出</string>
+    <string name="sleep_intro_confirm">开启睡眠</string>
     <string name="setting_redshift_dark_dwell_s">暗处持续时间</string>
     <string name="setting_redshift_window_dwell_s">模式窗口持续</string>
     <string name="setting_redshift_polar_start">极地红移开始</string>

@@ -2,6 +2,8 @@
 local path = { { scope = "system" } }
 local shown = {}
 local failure, failureTimer = nil, nil
+-- The OS is asking the person something before a write (first sleep); redraw when it says the answer landed.
+local asking = false
 local PLACE_PARTS = { "mode", "name", "latitude", "longitude", "elevation", "timezone" }
 local render
 local wide, lastSection = false, nil
@@ -261,9 +263,11 @@ tos.on("locale", function()
   render()
 end)
 tos.on("update", function() if current().scope == "system" and current().section == "system" then render() end end)
+tos.on("device", function() if asking then asking = false; render() end end)
 tos.on("data", function(alias) if alias == "onboarding" then render() end end)
 
 tos.on("form.change", function(key, value)
+  asking = false
   if key == "action:onboarding" then tos.onboarding.open("restart"); return end
   if key == "action:completeSetup" then tos.onboarding.open("resume"); return end
   if key == "action:about" then tos.settings.about(); return end
@@ -299,6 +303,7 @@ tos.on("form.change", function(key, value)
     stored, err = tos.settings.set(scope, key, value)
   end
   if stored == nil and err then
+    asking = err.code == "confirm_pending"
     clearFailure()
     failure = { key = key, text = explain(err) }
     failureTimer = tos.timer.after(3, function()

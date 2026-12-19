@@ -84,7 +84,7 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     val device = moe.kiwi.thinkos.device.DeviceControl(context, { levels },
         onChange = { plugins.event(null, "device") }, onNetworkChange = { moe.kiwi.thinkos.net.PluginHttp.onNetworkChanged(); cast.reconfigure(); returnToSetupWhenOnline() },
         mode = { store.current.mode.name.lowercase(java.util.Locale.ROOT) },
-        manualMode = { value -> sensors.setMode(moe.kiwi.thinkos.core.Mode.valueOf(value.uppercase(java.util.Locale.ROOT))) })
+        manualMode = { value -> requestMode(moe.kiwi.thinkos.core.Mode.valueOf(value.uppercase(java.util.Locale.ROOT))) })
     val plugins: PluginRuntime = PluginRuntime(context, this, settings, media, storagePermission, device, castStatus = { cast.status() })
     private val imageLoader = moe.kiwi.thinkos.image.ImageLoader(context, plugins::imageOwner)
     private val images = moe.kiwi.thinkos.ui.ImageComponents(imageLoader, plugins::imageAuthority)
@@ -118,6 +118,9 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
         }
         if (event == "attention" && args.optString(0).equals("ASLEEP", ignoreCase = true)) {
             trimMemory(aggressive = false)
+        }
+        if (event == "attention" && args.optString(0).uppercase(java.util.Locale.ROOT) in setOf("AMBIENT", "ASLEEP")) {
+            notifyObservers<DisplayObserver> { it.onUnattended() }
         }
         plugins.event(null, event, args)
     }, { router.settingsOpen || router.onboardingHoldsAttention || panelOpen }, daylight::isDay, modeRuntime = modes,
@@ -488,6 +491,36 @@ class RuntimeHost(private val context: Context) : PluginRuntime.Callbacks {
     }
     override fun updateStatus(): Map<String, Any?> = updates.snapshot()
     override fun onOpenUpdates(): Boolean = observerHandles<NavigationObserver> { it.onUpdates() }
+    /** A person turning sleep on reads once what it does and how to get out. */
+    private fun requestMode(mode: moe.kiwi.thinkos.core.Mode): Boolean {
+        if (!moe.kiwi.thinkos.core.SleepIntro.beforeSwitch(mode, store.current.mode, system.sleepIntroSeen)) return sensors.setMode(mode)
+        return askSleepIntro { sensors.setMode(moe.kiwi.thinkos.core.Mode.SLEEP) }
+    }
+    private var waitingSleepIntro: (() -> Unit)? = null
+    private fun askSleepIntro(then: () -> Unit): Boolean {
+        val confirmed: () -> Unit = {
+            settings.set(SettingsStore.SYSTEM, SystemSettings.Keys.SLEEP_INTRO_SEEN, true)
+            then()
+        }
+        if (foreignPanel.showing) { // Over another app: come back first, ask once the screen is ours.
+            waitingSleepIntro = confirmed
+            notifyObservers<NavigationObserver> { it.onPanelClose() }
+            returnFromPanel("sleep intro")
+            return true
+        }
+        return observerHandles<NavigationObserver> { it.onSleepIntro(confirmed) }
+    }
+    fun takeSleepIntro(): (() -> Unit)? = waitingSleepIntro.also { waitingSleepIntro = null }
+    override fun onAskSleepSchedule(): Boolean {
+        // Like the casting check below, this runs under the settings monitor on PluginThread: only post.
+        mainHandler.post {
+            askSleepIntro {
+                settings.set(SettingsStore.SYSTEM, SystemSettings.Keys.SLEEP_ENABLED, true)
+                device.changed() // The settings page that asked for it redraws.
+            }
+        }
+        return true
+    }
     override fun onEnableMiracast(): Boolean {
         // This callback can run under SettingsStore's lock on PluginThread.
         // Only read the existing status and post; no IO or window work here.

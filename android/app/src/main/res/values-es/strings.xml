@@ -363,6 +363,11 @@
     <string name="setting_mode_engaged_delay_s">Límite de demora al interactuar</string>
     <string name="setting_sleep_start_delay_s">Límite de demora del sueño</string>
     <string name="setting_sleep_tap_reset_s">Pausa que reinicia los toques</string>
+    <string name="setting_sleep_intro_seen">Aviso de sueño visto</string>
+    <string name="sleep_intro_title">Modo sueño</string>
+    <string name="sleep_intro_purpose">Para la noche: pantalla negra y sin sonido</string>
+    <string name="sleep_intro_exit">Toca 6 veces seguidas para salir un rato</string>
+    <string name="sleep_intro_confirm">Activar sueño</string>
     <string name="setting_redshift_dark_dwell_s">Permanencia a oscuras</string>
     <string name="setting_redshift_window_dwell_s">Permanencia en la franja</string>
     <string name="setting_redshift_polar_start">Inicio rojo polar</string>

@@ -363,6 +363,11 @@
     <string name="setting_mode_engaged_delay_s">इंटरैक्शन विलंब सीमा</string>
     <string name="setting_sleep_start_delay_s">नींद विलंब सीमा</string>
     <string name="setting_sleep_tap_reset_s">टैप गिनती रीसेट अंतराल</string>
+    <string name="setting_sleep_intro_seen">स्लीप जानकारी देखी गई</string>
+    <string name="sleep_intro_title">स्लीप मोड</string>
+    <string name="sleep_intro_purpose">रात के लिए: काली स्क्रीन, कोई आवाज़ नहीं</string>
+    <string name="sleep_intro_exit">कुछ देर बाहर आने को लगातार 6 बार टैप करें</string>
+    <string name="sleep_intro_confirm">स्लीप शुरू करें</string>
     <string name="setting_redshift_dark_dwell_s">अंधेरे में ठहराव</string>
     <string name="setting_redshift_window_dwell_s">मोड समय में ठहराव</string>
     <string name="setting_redshift_polar_start">ध्रुवीय लाल विस्थापन शुरू</string>

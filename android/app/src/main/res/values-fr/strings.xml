@@ -363,6 +363,11 @@
     <string name="setting_mode_engaged_delay_s">Délai maximal d’interaction</string>
     <string name="setting_sleep_start_delay_s">Délai maximal du sommeil</string>
     <string name="setting_sleep_tap_reset_s">Pause qui remet à zéro</string>
+    <string name="setting_sleep_intro_seen">Aide sommeil lue</string>
+    <string name="sleep_intro_title">Mode sommeil</string>
+    <string name="sleep_intro_purpose">Pour la nuit : écran noir, sans son</string>
+    <string name="sleep_intro_exit">Touchez 6 fois de suite pour en sortir</string>
+    <string name="sleep_intro_confirm">Activer</string>
     <string name="setting_redshift_dark_dwell_s">Durée d’obscurité</string>
     <string name="setting_redshift_window_dwell_s">Durée dans la plage</string>
     <string name="setting_redshift_polar_start">Début rouge polaire</string>

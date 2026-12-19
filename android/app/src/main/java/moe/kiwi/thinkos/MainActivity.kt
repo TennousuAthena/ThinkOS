@@ -38,6 +38,7 @@ import moe.kiwi.thinkos.ui.MiracastModuleDialog
 import moe.kiwi.thinkos.ui.PluginConsentDialog
 import moe.kiwi.thinkos.ui.NativeTouchConfirmation
 import moe.kiwi.thinkos.ui.Palette
+import moe.kiwi.thinkos.ui.SleepIntroView
 import moe.kiwi.thinkos.ui.readableButtons
 import org.json.JSONObject
 
@@ -45,6 +46,8 @@ class MainActivity : Activity(), RuntimeHost.Observer {
     private lateinit var host: RuntimeHost
     private lateinit var stage: ThinkStage
     private lateinit var sleepCurtain: View
+    private lateinit var root: FrameLayout
+    private var sleepIntro: SleepIntroView? = null
     private var sleeping = false
     private var sleepTaps: SleepTaps? = null
     private var sleepTouchStream = false
@@ -119,7 +122,8 @@ class MainActivity : Activity(), RuntimeHost.Observer {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             visibility = View.GONE
         }
-        setContentView(FrameLayout(this).apply { addView(stage); addView(sleepCurtain) })
+        root = FrameLayout(this).apply { addView(stage); addView(sleepCurtain) }
+        setContentView(root)
         stage.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
             private var drawn = false
             override fun onDraw() {
@@ -165,6 +169,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         updateSleepBacklight()
         pluginConsent?.dismiss()
         miracastModule?.dismiss()
+        dismissSleepIntro()
         if (BuildConfig.DEBUG && KioskState.ownsForegroundTask(taskId)) TouchInjection.stageState = null
         KioskState.notePaused(taskId)
         if (BuildConfig.DEBUG) moe.kiwi.thinkos.perf.InputTrace.window(null)
@@ -217,6 +222,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
         if (!hasFocus) sleepTaps?.reset()
         updateSleepBacklight()
         if (hasFocus) {
+            host.takeSleepIntro()?.let(::onSleepIntro)
             immersive()
             if (KioskState.mayRelock()) kiosk.relock(this, host.system.kioskLock)
         }
@@ -250,7 +256,28 @@ class MainActivity : Activity(), RuntimeHost.Observer {
     }
     /** Back peels one layer off what is over the page sequence; on the sequence itself it does nothing (ADR-040). */
     @Deprecated("Kiosk keeps the device on its home page")
-    override fun onBackPressed() { if (::stage.isInitialized && !sleeping) stage.back() }
+    override fun onBackPressed() {
+        if (sleepIntro != null) dismissSleepIntro() else if (::stage.isInitialized && !sleeping) stage.back()
+    }
+    override fun onSleepIntro(confirmed: () -> Unit): Boolean {
+        if (sleeping || isFinishing || isDestroyed || !KioskState.ownsForegroundTask(taskId)) return false
+        dismissSleepIntro()
+        stage.closePanel()
+        val intro = SleepIntroView(this, host.store.current.theme, confirm = { dismissSleepIntro(); confirmed() }, cancel = ::dismissSleepIntro)
+        sleepIntro = intro
+        root.addView(intro, root.indexOfChild(sleepCurtain))
+        stage.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        nativeWindowsChanged()
+        return true
+    }
+    private fun dismissSleepIntro() {
+        val intro = sleepIntro ?: return
+        sleepIntro = null
+        root.removeView(intro)
+        stage.importantForAccessibility = if (sleeping) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        nativeWindowsChanged()
+    }
+    override fun onUnattended() = dismissSleepIntro()
 
     private fun immersive() {
         @Suppress("DEPRECATION")
@@ -301,6 +328,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
     private fun homeKeepsSetup() = OnboardingPolicy.homeKeepsSetup(KioskState.foreignFromSetup, host.router.onboardingOpen)
     override fun onSystemHome() {
         maintenance?.dismiss(); diagnosticDialog?.dismiss(); legal?.dismiss(); updates?.dismiss(); miracastModule?.dismiss(); pluginConsent?.dismiss()
+        dismissSleepIntro()
         stage.prepareSystemHome()
     }
     override fun onOpenAndroid(target: String): Boolean {
@@ -503,6 +531,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
                 normalTouchStream = false
                 sleepTouchStream = true
             }
+            dismissSleepIntro()
             stage.interruptForSleep()
             maintenance?.dismiss()
             diagnosticDialog?.dismiss()
@@ -635,7 +664,7 @@ class MainActivity : Activity(), RuntimeHost.Observer {
     }
 
     private fun nativeWindowsChanged() {
-        if (::host.isInitialized) host.updates.nativeWindow(pluginConsent?.dialog?.isShowing == true ||
+        if (::host.isInitialized) host.updates.nativeWindow(pluginConsent?.dialog?.isShowing == true || sleepIntro != null ||
             listOf(maintenance, diagnosticDialog, legal, updates, miracastModule).any { it?.isShowing == true })
     }
 

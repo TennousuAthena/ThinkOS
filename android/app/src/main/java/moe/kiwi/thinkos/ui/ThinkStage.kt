@@ -1745,6 +1745,12 @@ class ThinkStage(
         private const val PREDICT_LAUNCH_DELAY_MILLIS = 65L
         private val NIGHT_GRAY = floatArrayOf(.2126f, .7152f, .0722f)
         private val NIGHT_CHANNELS = floatArrayOf(1f, 59 / 255f, 47 / 255f)
+        /** The night theme's red filter at full strength, for our own views that sit above the stage. */
+        internal fun fullNightPaint(): Paint {
+            val matrix = FloatArray(20).also { it[18] = 1f }
+            for (row in 0..2) for (column in 0..2) matrix[row * 5 + column] = NIGHT_GRAY[column] * NIGHT_CHANNELS[row]
+            return Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
+        }
         const val LONG_PRESS_MILLIS = 600L
         const val FEEDBACK_AFTER_MILLIS = 300L
     }

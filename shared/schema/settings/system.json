@@ -220,6 +220,12 @@
       "level": "hidden",
       "format": "duration"
     },
+    "sleep.intro_seen": {
+      "type": "bool",
+      "label": "@setting.sleep.intro_seen",
+      "default": false,
+      "level": "hidden"
+    },
     "redshift.dark_dwell_s": {
       "type": "number",
       "label": "@setting.redshift.dark_dwell_s",

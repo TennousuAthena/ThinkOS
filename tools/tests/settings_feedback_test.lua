@@ -26,6 +26,7 @@ tos = {
     list = function() return {{ scope = "probe", name = "System" }, { scope = "other", name = "Other" }} end,
     set = function(scope, key, value)
       assert(key == "level")
+      if value == -1 then return nil, { code = "confirm_pending", message = "", args = {} } end
       if value > 4 then return nil, { code = "max", args = { max = 4 } } end
       values[scope] = value
       return value
@@ -97,6 +98,19 @@ pass("leaving and reopening starts with clean feedback")
 
 emit("form.change", "level", 9); emit("stop"); assert(next(timers) == nil)
 pass("stopping the plugin cancels pending feedback")
+
+-- The OS asks first (first sleep): no message, and the page redraws when the confirmed write is announced,
+-- however long the person took to read.
+emit("page.enter", "form", "digital", { scope = "probe" })
+local was = state.fields[1].value
+emit("form.change", "level", -1)
+assert(errorText() == "" and state.fields[1].value == was)
+advance(20); assert(state.fields[1].value == was)
+values.probe = was + 1; emit("device")
+assert(state.fields[1].value == was + 1)
+before = published; emit("device"); assert(published == before)
+values.probe = was; emit("page.enter", "form", "digital", { scope = "probe" })
+pass("a confirmed native question redraws the page once")
 
 emit("page.enter", "form", "digital", {scope = "probe"})
 assert(not intercepted)

@@ -383,6 +383,8 @@ tos.on("data", function(alias) ... end)         -- API 6：声明的公开数据
 
 模式接口沿用API10，不提升API号。`device.mode` 和 `mode(value)` 的值固定为小写 `day/redshift/sleep`，普通插件只有读取与订阅能力；`device.setMode` 不接受大写、时间戳或时长。控制面板通过此公开接口显示Wi-Fi、静音、红移、睡眠、设置、应用六个quick，OS排成3列×2行；红移图标 `sunset`、睡眠图标 `moon`，关闭回 `day`，布局没有插件参数。
 
+人第一次开启睡眠时，系统先显示一屏原生说明：这时 `setMode("sleep")` 返回 `true` 只表示说明已显示，模式在用户确认后才变，以 `mode` 事件为准。
+
 ### 6.4 预算
 
 每次事件执行或异步恢复 ≤50ms 线程 CPU、≤200ms 墙钟、≤500 万条 Lua 指令；异步等待不占执行预算，下次恢复重新计时。每插件内存 ≤4MiB、总计 ≤24MiB，包含 Lua 与 JSON 临时分配。资源错误不能通过 `pcall/xpcall` 吞掉。
