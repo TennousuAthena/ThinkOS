@@ -282,6 +282,8 @@
     <string name="setting_onboarding_idle_s">Délai d’inactivité</string>
     <string name="form_region_search">Rechercher une région</string>
     <string name="form_region_all">Toutes les régions</string>
+    <string name="form_remote_set">Définie</string>
+    <string name="form_remote_unset">À définir dans Companion</string>
     <string name="setting_onboarding_greeting_s">Intervalle des salutations</string>
     <string name="setting_onboarding_initialized">Configuration initialisée</string>
     <string name="setting_plugins_auto_update">Mise à jour des extensions</string>

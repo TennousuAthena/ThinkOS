@@ -543,8 +543,40 @@ REG 和 WEL 可以并行。APP 和 LIC 随时可以插入。
 - [ ] `tools/tests/weather_test.lua` 按新文案更新后通过（第 88、115 行附近断言状态文字）；`weather_ui.py`、`weather_device.py` 通过。
 - [ ] 断网后卡片显示 `离线  更新于…`，恢复后消失。
 - [ ] `views/forecast.json` 和磁贴不受影响。
-- [ ] Aero 的天气窗口里地点那行不再被截断（旧截图 `artifacts/clock/regress/aero-start-menu.png` 被截断了）。
-- [ ] 数据新鲜时，每分钟的定时刷新不改变屏幕上的文字。
+
+#### UI-05b 天气详情改版：小时条与范围条
+
+结果：2026-12-17，已实现，主机检查通过，真机已验收（读屏、横滑和性能除外）。取代 UI-05 中关于 24 小时曲线的几行（`hourly`、图表下的时间范围、图表基线），也取代 UI-05 里“删掉列表标题”：曲线已删除，页面分“逐小时”“逐日”两块，各有一行小标题。
+
+原因：曲线没有刻度和轴，看不出几点几度，也看不出现在在哪（所有者反馈“意义不明、不直观”）。参照苹果天气、谷歌天气，分成两个问题：接下来几小时（小时条）、这几天的范围（逐日范围条）。第一版后所有者又提出：图标太密、今天和之后分不出、体感湿度风速要用图标不要文字，已按此改。
+
+改 `plugins/weather/{main.lua,forecast.lua,views/detail.json,views/forecast.json,i18n/*,manifest.json}`、`shared/schema/plugin/{layouts,manifest}.json` 与三处校验器（`schema_tools.py`、`kotlin_validator.kt.template`、`gen_go.py`）、`ui/{StripComponent,BuiltinComponents,RenderGeometry,Palette,TileView}.kt`、`i18n/Formats.kt`（`@hour`）、图标 `thermometer` / `droplet` / `wind`（`assets/icons`）、模拟器 `web/{renderer,locale-time,render/vocabulary}.ts`。平台改动是 API 16，说明见 `06-plugins.md` 与 `20-weather-handoff.md` 第 9 节。
+
+验收：
+
+- [x] JVM 单测（范围几何、`@hour`、schema、磁贴淡化色、图标名单）、`weather_test.lua`、`package_plugins.py --validate-only` 通过。
+- [x] 模拟器 `tsc --noEmit` 通过；工厂索引只更新天气一项。
+- [x] 真机（HUA0BWUT，2026-12-17，装在带 LocalSend 的安装树上）：开始页磁贴显示今天的范围条与现在的小点；详情页 6 格小时条、5 天一屏、今天有底色、三项读数是图标加数值；竖屏、横屏、深色、阿拉伯语 RTL 均不截断；LocalSend 仍应答、锁定任务仍是 LOCKED。截图见 `artifacts/weather/redesign/`。
+- [x] 读屏文字用 UI Automator 核对：读数读“体感13°”这样的完整词，行读“今天, 毛毛雨 降水23%, 14°, 20°”。未用 TalkBack 实测。
+- [ ] 真机上的横滑翻页（小时条不吃横滑）和性能采样（`weather_perf.py`，需先告知所有者）未做。
+- [ ] `weather_device.py`、`weather_ui.py` 按新界面更新后通过（它们仍可能引用已删除的状态）。
+- [ ] 与 `link/p0-probes` 合并前重新编号 API 16（见 `06-plugins.md` API 16 一节的说明）。
+
+#### UI-05c 天气数据源：更多接口与 Key（2026-12-17）
+
+结果：已实现，主机检查通过；真机验证 MET Norway（免 Key）见下，WeatherAPI.com 与和风天气没有 Key，只用按文档做的仿真样本测过。
+
+做了什么：`provider` 设置可选 Open-Meteo（默认）、WeatherAPI.com、和风天气、MET Norway；每个源一个 Lua 模块，统一成 Open-Meteo 的形状。新的设置字段 `remote`（API 16，text 专用）：Key、主机、联系方式只能在 ThinkOS 伙伴里设置，设备上只显示“已设置 / 在伙伴里设置”。署名改成位置行末尾的短名，完整署名在 `THIRD_PARTY_NOTICES.md`。详见 `20-weather-handoff.md` 第 10 节。
+
+验收：
+
+- [x] 原生 Lua 测试 34 项、JVM 单测、Python 测试、共享设置向量（Kotlin 与 Python 一致）。
+- [x] 五条新规则的破坏性修改（QWeather 主机检查、MET `Expires`、换源丢弃旧数据、Key 变化触发刷新、WeatherAPI 的 3 天退让）都被测试抓到。
+- [x] 真机（2026-12-17）：MET Norway 的页面与换源；缺 Key 的提示；设备上 Key 行不可输入；改回默认后设置恢复。
+- [ ] WeatherAPI.com、和风天气用真 Key 在真机上验证（要所有者给 Key，经伙伴写入）。
+- [ ] 伙伴真实写入 `remote` 字段：伙伴的设置页应自动列出这些字段，没有用真实伙伴试过。
+- [ ] 和风 2027-01-01 起 API KEY 限量：要不要做 JWT（需要密码学接口或让伙伴代签）。
+- [ ] 与 `link/p0-probes` 合并前重新编号 API 16（`remote` 也在其中）。
 
 #### UI-06 时钟与首页
 

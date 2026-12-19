@@ -282,6 +282,8 @@
     <string name="setting_onboarding_idle_s">سیٹ اپ غیر فعال وقت</string>
     <string name="form_region_search">علاقہ تلاش کریں</string>
     <string name="form_region_all">تمام خطے</string>
+    <string name="form_remote_set">سیٹ ہے</string>
+    <string name="form_remote_unset">Companion میں سیٹ کریں</string>
     <string name="setting_onboarding_greeting_s">سلام کا وقفہ</string>
     <string name="setting_onboarding_initialized">سیٹ اپ شروع ہو گیا</string>
     <string name="setting_plugins_auto_update">پلگ ان خودکار اپ ڈیٹ</string>

@@ -72,6 +72,8 @@ class SettingField(
     val format: String? = null,
     val zero: String? = null,
     val presets: List<Number> = emptyList(),
+    /** Set from the ThinkOS companion only (a key, a host): the device shows whether it is set, and offers no keyboard for it. */
+    val remote: Boolean = false,
 ) {
     val hidden: Boolean get() = level == FieldLevel.HIDDEN
     /** Returns the normalised value or throws [SettingError]. Numbers come back as Long when integral. */
@@ -124,6 +126,7 @@ class SettingField(
         unit?.let { put("unit", it) }
         if (type == FieldType.TEXT && maxLength != DEFAULT_TEXT_LENGTH) put("maxLength", maxLength)
         if (secret) put("secret", true)
+        if (remote) put("remote", true)
         if (level != FieldLevel.NORMAL) put("level", level.wire)
         section?.let { put("section", it) }
         depends?.let { put("depends", it.toJson()) }
@@ -142,7 +145,7 @@ class SettingField(
             FieldType.BOOL to COMMON + "warn",
             FieldType.CHOICE to COMMON + setOf("choices", "source", "allowEmpty"),
             FieldType.NUMBER to COMMON + setOf("min", "max", "step", "unit", "format", "zero", "presets"),
-            FieldType.TEXT to COMMON + setOf("maxLength", "secret", "placeholder"),
+            FieldType.TEXT to COMMON + setOf("maxLength", "secret", "placeholder", "remote"),
             FieldType.TIME to COMMON,
         )
         private val REGION_CODE = Regex("[A-Za-z]{2}")
@@ -214,6 +217,7 @@ class SettingField(
             var unit: String? = null
             var maxLength = DEFAULT_TEXT_LENGTH
             val secret = boolean("secret")
+            val remote = boolean("remote")
             var numberFormat: String? = null
             var zero: String? = null
             var presets = emptyList<Number>()
@@ -284,7 +288,7 @@ class SettingField(
                 FieldType.BOOL, FieldType.TIME -> Unit
             }
             fun field(value: Any) = SettingField(key, type, label, value, help, group, choices, source, allowEmpty, min, max, step, unit, maxLength, secret, hidden, warn, placeholder,
-                level, section, depends, numberFormat, zero, presets)
+                level, section, depends, numberFormat, zero, presets, remote)
             val checkedDefault = try {
                 field("").validate(if (rawDefault == JSONObject.NULL) null else rawDefault, sources)
             } catch (error: SettingError) {

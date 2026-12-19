@@ -33,6 +33,16 @@ LIC-04 的源码存档由本项目的 `tools/archive_ffmpeg_source.sh` 生成，
 
 在线数据不随 APK 分发，由设备运行时获取：Open-Meteo / GeoNames（CC BY 4.0，署名显示在搜索器里；Open-Meteo 免费服务只限非商业使用，见 `docs/15-location.md`）、Bing 每日一图。这些是服务条款，不是代码许可证。
 
+### 天气数据来源
+
+天气页只在位置行末尾写数据源的短名，完整署名在这里（设备的“关于 / 许可”页读的就是本文件）。数据不随 APK 分发，由设备运行时按所选的来源获取，**经过本地处理**：温度、风速换算成所选单位，天气状况映射成本系统的图标与文字，小时与日预报按本地时区重新划分。
+
+- **Open-Meteo**（默认）：天气数据 by [Open-Meteo.com](https://open-meteo.com/)，许可 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)；条款见 <https://open-meteo.com/en/terms>。免费接口只限非商业使用。
+- **MET Norway**：Weather data from the Norwegian Meteorological Institute ([api.met.no](https://api.met.no/))，许可 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 与 NLOD；条款见 <https://docs.api.met.no/doc/TermsOfService>。请求头带本应用的名字与项目地址；`Expires` 之前不重复请求；不使用 “Yr” 字样或其标志。该来源没有体感温度（本地按气温、湿度、风速估算），多数地区没有降水概率。
+- **WeatherAPI.com**：Weather data by [WeatherAPI.com](https://www.weatherapi.com/)，使用者自己的 Key，条款见其网站。
+- **和风天气（QWeather）**：天气数据来自[和风天气](https://www.qweather.com/)，使用者自己的 Key 与专属 API Host，条款与应随数据展示的 `attributions` 见 <https://dev.qweather.com/>。
+
+
 Radio Browser 是可关闭、默认关闭的在线电台目录，台名、标签与流地址仅在用户启用后获取，不随 APK 预置；刷新缓存和收藏只保存在设备。2026-11-04 重读[官方 API 入口](https://api.radio-browser.info/)及[服务文档](https://de1.api.radio-browser.info/)，前者允许自由/非自由软件调用和镜像数据，后者说明无可用性保证、要求描述性 User-Agent 和播放点击上报。[官方首页](https://www.radio-browser.info/)的[原始首页模块](https://www.radio-browser.info/chunk-XJBKC73J.js)明确将目录数据标为 public domain，并将维护者对汇集站名、标签、流与主页链接、语言和地区资料拥有的权利交付公共领域；[新增站点页](https://www.radio-browser.info/add)的[原始模块](https://www.radio-browser.info/chunk-FFUJJMXR.js)也声明提交资料进入公共领域，流媒体、favicon 和电台主页内容仍归各电台。原始响应摘要与定位见`artifacts/app/APP-9/0.1.10/radio-browser-license.json`。ThinkOS 的点击上报默认关闭，单独启用后会向目录提供方发送所选电台请求，提供方可见来源 IP；正式默认值仍由 OWN-15 决定。服务端 [README](https://gitlab.com/radiobrowser/radiobrowser-api-rust/-/raw/master/README.md)和 [LICENSE](https://gitlab.com/radiobrowser/radiobrowser-api-rust/-/raw/master/LICENSE)已读，代码为 AGPL-3.0；本项目只根据公开接口独立实现客户端，没有复制或运行其服务端代码。数据声明已核清，点击规则与默认来源仍列 OWN-12/14/15。此项是在线服务与数据声明。
 
 ## 开发工具与 CI
@@ -93,6 +103,8 @@ AirPlay 镜像的密钥派生与包格式参照了 RPiPlay 的 `lib/mirror_buffe
 ## 图标：Lucide（经 Iconfont，ISC）
 
 设置分类新增的 `monitor`、`map-pin`、`house`、`sliders-horizontal`、`puzzle`，以及模式/蓝牙使用的 `moon-star`、`sunset`、`bluetooth` 同样来自合集54062。2026-11-05核对公开目录 `https://www.iconfont.cn/api/collection/detail.json?id=54062` 的名称、原始SVG及ISC标注；对应Iconfont编号完整登记于 `assets/icons/glyphs.json`，未复制其他图标库或自行描画。
+
+天气页读数用的 `thermometer`、`droplet`、`wind` 于 2026-12-17 取自同一合集（54062），保留原始 `show_svg`，真实编号登记在 `assets/icons/glyphs.json`（合集返回许可 `isc`，上游 `https://lucide.dev/`）。
 
 操作栏与应用里的图标 `wifi`、`wifi-off`、`volume`、`volume-off`、`brightness`、`tv`、`radio`、`cast`、`apps`、`settings`，以及天气图标 `clear-day`、`clear-night`、`partly-day`、`partly-night`、`cloud`、`fog`、`rain`、`shower`、`snow`、`thunder`、`sun`、`moon`、`unknown`（`assets/icons/`，由 `tools/gen_glyphs.py` 生成安卓矢量图）取自 Iconfont（https://www.iconfont.cn）上用户“逆态度”上传的合集“Lucide”（合集编号 54062，合集标注为 ISC，指向 https://lucide.dev）。每个图标在 Iconfont 上的编号写在 `assets/icons/glyphs.json`。形状是 Lucide 的描边图标（2px 描边、圆头端点）转成的轮廓；这份拷贝不是 Lucide 官方发布的文件，没有逐个与上游比对。Iconfont 上用户上传内容的授权由上传者标注、平台不作保证；需要更稳妥的来源时，同名的图标可以直接换成 lucide.dev 上游的 SVG。
 

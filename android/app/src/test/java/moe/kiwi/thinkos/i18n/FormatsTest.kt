@@ -26,6 +26,18 @@ class FormatsTest {
     }
 
     @Test
+    fun hourAloneFollowsTheHourCycleAndTheLanguage() {
+        val chinese = mapOf("H" to "H时", "h" to "ah时")
+        Formats.env = Env(Locale.CHINA, true, chinese); Formats.invalidate()
+        assertEquals("H时", Formats.pattern("@hour"))
+        Formats.env = Env(Locale.CHINA, false, chinese); Formats.invalidate()
+        assertEquals("ah时", Formats.pattern("@hour"))
+        Formats.env = Env(Locale.US, false, mapOf("h" to "h a", "H" to "HH")); Formats.invalidate()
+        assertEquals("h a", Formats.pattern("@hour"))
+        assertEquals(true, "hour" in Formats.names)
+    }
+
+    @Test
     fun rawPatternsPassThroughAndUnknownNamesBecomeText() {
         assertEquals("yyyy-MM-dd", Formats.pattern("yyyy-MM-dd"))
         assertEquals("nonsense", Formats.pattern("@nonsense"))

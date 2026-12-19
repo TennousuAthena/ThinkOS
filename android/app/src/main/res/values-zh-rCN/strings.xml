@@ -282,6 +282,8 @@
     <string name="setting_onboarding_idle_s">引导空闲退出</string>
     <string name="form_region_search">搜索地区</string>
     <string name="form_region_all">所有地区</string>
+    <string name="form_remote_set">已设置</string>
+    <string name="form_remote_unset">在伙伴里设置</string>
     <string name="setting_onboarding_greeting_s">问候轮换间隔</string>
     <string name="setting_onboarding_initialized">引导已初始化</string>
     <string name="setting_plugins_auto_update">自动更新插件</string>

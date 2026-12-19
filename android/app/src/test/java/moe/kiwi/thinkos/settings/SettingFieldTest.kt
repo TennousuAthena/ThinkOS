@@ -18,6 +18,18 @@ class SettingFieldTest {
     }
 
     @Test
+    fun aKeyThatOnlyTheCompanionSetsIsTextAndSurvivesTheRoundTrip() {
+        val key = parse("api_key", """{"type":"text","label":"Key","default":"","secret":true,"remote":true,"maxLength":128}""")
+        assertTrue(key.remote && key.secret)
+        assertEquals(true, key.toJson().getBoolean("remote"))
+        assertTrue(!parse("note", """{"type":"text","label":"Note","default":""}""").remote)
+        assertTrue(!parse("note", """{"type":"text","label":"Note","default":""}""").toJson().has("remote"))
+        // Only text can be remote, and it is a flag, not a word.
+        assertThrows(IllegalArgumentException::class.java) { parse("n", """{"type":"number","label":"n","default":1,"remote":true}""") }
+        assertThrows(IllegalArgumentException::class.java) { parse("t", """{"type":"text","label":"t","default":"","remote":"yes"}""") }
+    }
+
+    @Test
     fun wholeNumbersStayIntegersSoTemplatesPrintCleanly() {
         val field = parse("interval", """{"type":"number","label":"s","default":20,"min":5,"max":120}""")
         assertEquals(20L, field.default)

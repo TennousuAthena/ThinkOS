@@ -280,6 +280,8 @@
   "setting.onboarding.idle_s": "सेटअप निष्क्रिय समय",
   "form.region.search": "क्षेत्र खोजें",
   "form.region.all": "सभी क्षेत्र",
+  "form.remote.set": "सेट है",
+  "form.remote.unset": "Companion में सेट करें",
   "setting.onboarding.greeting_s": "अभिवादन अंतराल",
   "setting.onboarding.initialized": "सेटअप आरंभ किया गया",
   "setting.plugins.auto_update": "प्लगइन अपने आप अपडेट",

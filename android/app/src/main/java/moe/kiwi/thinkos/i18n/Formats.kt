@@ -24,7 +24,7 @@ object Formats {
         "date" to "yMd", "dateLong" to "yMMMMd", "dateFull" to "yMMMMEEEEd", "weekday" to "EEEE", "weekdayShort" to "EEE",
         "monthYear" to "yMMMM", "monthDay" to "MMMMd", "monthDayWeekday" to "MMMMEEEEd", "day" to "d", "month" to "MMMM", "year" to "y",
     )
-    val names: Set<String> get() = NAMED.keys + setOf("time", "timeSeconds")
+    val names: Set<String> get() = NAMED.keys + setOf("time", "timeSeconds", "hour")
 
     private data class Key(val skeleton: String, val tag: String, val hour24: Boolean)
     private val cache = object : LinkedHashMap<Key, String>(32, .75f, true) {
@@ -39,6 +39,8 @@ object Formats {
         val skeleton = when (name) {
             "time" -> if (e.hour24) "Hm" else "hm"
             "timeSeconds" -> if (e.hour24) "Hms" else "hms"
+            // Only the hour, as the locale writes it on a row of hours: 13时, 13 h, 1 PM.
+            "hour" -> if (e.hour24) "H" else "h"
             else -> NAMED[name] ?: return spec.substring(1)       // unknown name: show it as text rather than crash
         }
         return resolve(e, skeleton)

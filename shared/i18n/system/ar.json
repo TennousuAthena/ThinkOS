@@ -280,6 +280,8 @@
   "setting.onboarding.idle_s": "مهلة خمول الإعداد",
   "form.region.search": "البحث عن منطقة",
   "form.region.all": "كل المناطق",
+  "form.remote.set": "تم التعيين",
+  "form.remote.unset": "عيّن في Companion",
   "setting.onboarding.greeting_s": "الفاصل بين التحيات",
   "setting.onboarding.initialized": "تمت تهيئة الإعداد",
   "setting.plugins.auto_update": "تحديث الإضافات تلقائيًا",

@@ -309,6 +309,26 @@
     "label": "At",
     "default": "07:05"
    }
+  },
+  {
+   "key": "api_key",
+   "field": {
+    "type": "text",
+    "label": "Key",
+    "default": "",
+    "secret": true,
+    "remote": true,
+    "maxLength": 128
+   }
+  },
+  {
+   "key": "host",
+   "field": {
+    "type": "text",
+    "label": "Host",
+    "default": "",
+    "remote": true
+   }
   }
  ],
  "invalid": [
@@ -1254,6 +1274,48 @@
     "label": "At",
     "default": "07:00",
     "source": "timezone"
+   }
+  },
+  {
+   "why": "remote is not boolean",
+   "key": "field",
+   "field": {
+    "type": "text",
+    "label": "T",
+    "default": "",
+    "remote": "yes"
+   }
+  },
+  {
+   "why": "number rejects remote",
+   "key": "n",
+   "field": {
+    "type": "number",
+    "label": "N",
+    "default": 1,
+    "min": 0,
+    "max": 2,
+    "remote": true
+   }
+  },
+  {
+   "why": "choice rejects remote",
+   "key": "c",
+   "field": {
+    "type": "choice",
+    "label": "C",
+    "default": "a",
+    "choices": [
+     {
+      "value": "a",
+      "label": "A"
+     },
+     {
+      "value": "b",
+      "label": "B"
+     }
+    ],
+    "remote": true
    }
   }
  ],

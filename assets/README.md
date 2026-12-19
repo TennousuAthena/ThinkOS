@@ -26,3 +26,5 @@ assets/
 - 渲染：这些图标是矢量，按显示的实际大小直接画，不从位图缩小，所以边缘不会发毛。
 
 SET-07 的 `monitor`、`map-pin`、`house`、`sliders-horizontal`、`puzzle`、`moon-star`、`sunset`、`bluetooth` 于2026-11-05从同一合集的公开目录 `https://www.iconfont.cn/api/collection/detail.json?id=54062` 取得，保留原始 `show_svg`；真实编号登记在 `glyphs.json`，合集返回许可 `isc`、上游 `https://lucide.dev/`。这批未使用来源替代或自行绘制。
+
+天气页的读数 `thermometer`、`droplet`、`wind` 于2026-12-17取自同一合集的同一公开目录，同样保留原始 `show_svg`，编号登记在 `glyphs.json`；这批未使用来源替代或自行绘制。

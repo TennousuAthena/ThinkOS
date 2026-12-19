@@ -1,0 +1,230 @@
+{
+ "metadata": {
+  "tag": "abc",
+  "attributions": [
+   "https://developer.qweather.com/attribution.html"
+  ]
+ },
+ "days": [
+  {
+   "forecastStartTime": "2026-10-30T00:00+08:00",
+   "forecastEndTime": "2026-10-31T00:00+08:00",
+   "astro": {
+    "sunrise": "2026-10-30T06:55+08:00",
+    "sunset": "2026-10-30T17:40+08:00"
+   },
+   "temperatureMax": {
+    "value": 27,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": 21,
+    "unit": "°C"
+   },
+   "daytime": {
+    "condition": {
+     "text": "x",
+     "code": "103"
+    },
+    "temperatureMax": {
+     "value": 27,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.2,
+     "type": "rain"
+    }
+   },
+   "nighttime": {
+    "condition": {
+     "text": "x",
+     "code": "103"
+    },
+    "temperatureMin": {
+     "value": 21,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.1,
+     "type": "rain"
+    }
+   }
+  },
+  {
+   "forecastStartTime": "2026-10-31T00:00+08:00",
+   "forecastEndTime": "2026-11-01T00:00+08:00",
+   "astro": {
+    "sunrise": "2026-10-31T06:55+08:00",
+    "sunset": "2026-10-31T17:40+08:00"
+   },
+   "temperatureMax": {
+    "value": 26,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": 22,
+    "unit": "°C"
+   },
+   "daytime": {
+    "condition": {
+     "text": "x",
+     "code": "305"
+    },
+    "temperatureMax": {
+     "value": 26,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.8,
+     "type": "rain"
+    }
+   },
+   "nighttime": {
+    "condition": {
+     "text": "x",
+     "code": "305"
+    },
+    "temperatureMin": {
+     "value": 22,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.1,
+     "type": "rain"
+    }
+   }
+  },
+  {
+   "forecastStartTime": "2026-11-01T00:00+08:00",
+   "forecastEndTime": "2026-11-02T00:00+08:00",
+   "astro": {
+    "sunrise": "2026-11-01T06:55+08:00",
+    "sunset": "2026-11-01T17:40+08:00"
+   },
+   "temperatureMax": {
+    "value": 25,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": 21,
+    "unit": "°C"
+   },
+   "daytime": {
+    "condition": {
+     "text": "x",
+     "code": "104"
+    },
+    "temperatureMax": {
+     "value": 25,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.4,
+     "type": "rain"
+    }
+   },
+   "nighttime": {
+    "condition": {
+     "text": "x",
+     "code": "104"
+    },
+    "temperatureMin": {
+     "value": 21,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.1,
+     "type": "rain"
+    }
+   }
+  },
+  {
+   "forecastStartTime": "2026-11-02T00:00+08:00",
+   "forecastEndTime": "2026-11-03T00:00+08:00",
+   "astro": {
+    "sunrise": "2026-11-02T06:55+08:00",
+    "sunset": "2026-11-02T17:40+08:00"
+   },
+   "temperatureMax": {
+    "value": 23,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": 20,
+    "unit": "°C"
+   },
+   "daytime": {
+    "condition": {
+     "text": "x",
+     "code": "302"
+    },
+    "temperatureMax": {
+     "value": 23,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.9,
+     "type": "rain"
+    }
+   },
+   "nighttime": {
+    "condition": {
+     "text": "x",
+     "code": "302"
+    },
+    "temperatureMin": {
+     "value": 20,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.1,
+     "type": "rain"
+    }
+   }
+  },
+  {
+   "forecastStartTime": "2026-11-03T00:00+08:00",
+   "forecastEndTime": "2026-11-04T00:00+08:00",
+   "astro": {
+    "sunrise": "2026-11-03T06:55+08:00",
+    "sunset": "2026-11-03T17:40+08:00"
+   },
+   "temperatureMax": {
+    "value": 24,
+    "unit": "°C"
+   },
+   "temperatureMin": {
+    "value": 20,
+    "unit": "°C"
+   },
+   "daytime": {
+    "condition": {
+     "text": "x",
+     "code": "100"
+    },
+    "temperatureMax": {
+     "value": 24,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.1,
+     "type": "rain"
+    }
+   },
+   "nighttime": {
+    "condition": {
+     "text": "x",
+     "code": "100"
+    },
+    "temperatureMin": {
+     "value": 20,
+     "unit": "°C"
+    },
+    "precipitation": {
+     "probability": 0.1,
+     "type": "rain"
+    }
+   }
+  }
+ ]
+}

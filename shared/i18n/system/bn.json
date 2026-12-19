@@ -280,6 +280,8 @@
   "setting.onboarding.idle_s": "সেটআপ নিষ্ক্রিয় সময়",
   "form.region.search": "অঞ্চল খুঁজুন",
   "form.region.all": "সব অঞ্চল",
+  "form.remote.set": "সেট আছে",
+  "form.remote.unset": "Companion-এ সেট করুন",
   "setting.onboarding.greeting_s": "অভিবাদনের ব্যবধান",
   "setting.onboarding.initialized": "সেটআপ শুরু হয়েছে",
   "setting.plugins.auto_update": "প্লাগইন স্বয়ংক্রিয় আপডেট",

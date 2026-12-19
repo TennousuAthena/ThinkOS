@@ -280,6 +280,8 @@
   "setting.onboarding.idle_s": "Délai d’inactivité",
   "form.region.search": "Rechercher une région",
   "form.region.all": "Toutes les régions",
+  "form.remote.set": "Définie",
+  "form.remote.unset": "À définir dans Companion",
   "setting.onboarding.greeting_s": "Intervalle des salutations",
   "setting.onboarding.initialized": "Configuration initialisée",
   "setting.plugins.auto_update": "Mise à jour des extensions",

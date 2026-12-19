@@ -6,7 +6,7 @@
 ## 1. 已实现范围
 
 - `weather.now`：首页天气卡片，点击进入 `weather.detail`。
-- `weather.detail`：实时温度、体感、湿度、风速、地点与更新时间，24 小时温度曲线、可滚动的 5 日预报。
+- `weather.detail`：实时温度、体感、湿度、风速、地点与更新时间，小时条（现在起每 3 小时一格，共 8 格）、可滚动的 5 日预报，每天一根范围条。2026-12-17 改版前是 24 小时温度曲线，见本文第 9 节。
 - 10 个天气图标：`clear-day`、`clear-night`、`partly-day`、`partly-night`、`cloud`、`fog`、`rain`、`shower`、`snow`、`thunder`。未知 WMO 代码使用明确占位（`unknown`，一个带问号的圆）。
   > **2026-11-02 更新**：最初是 Canvas 手画的零件（太阳、射线、云、雨滴……）拼成，再预渲染成帧表播动画；现在全部换成取自 Iconfont 的 Lucide 矢量图标（`assets/README.md`），一个名字一条路径，按显示的实际大小直接画，不再从位图缩小，帧表（`WeatherAtlas`）随之删除。对应：clear-day→sun、clear-night→moon、partly-day→cloud-sun、partly-night→cloud-moon、cloud→cloudy、fog→cloud-fog、rain→cloud-rain、shower→cloud-rain-wind、snow→cloud-snow、thunder→cloud-lightning、unknown→circle-question-mark。**动画的变化**：太阳整体来回摆 ±9°（圆形的太阳整体转动就只有射线在动，和原来一样）、带云的图标左右轻飘 ±2/128 的图标宽度，保留；原来雨滴、雪花的逐粒下落和多云里太阳射线的单独摆动没有了，因为现在一个图标是一整条路径，拆不开。月相图标（`moon-phase-*`）按亮面比例画，不是固定图形，仍由代码绘制。
 - Open-Meteo 直连、完整数据校验、原始数据持久缓存、失败重试、断网显示旧数据、恢复联网后自动更新。
@@ -40,14 +40,14 @@ plugins/weather/
 
 ## 3. 数据与时间语义
 
-数据源：[Open-Meteo Forecast API](https://open-meteo.com/en/docs)。界面显示 `Open-Meteo.com`，详情同时显示 `CC BY 4.0`；使用条件见[条款](https://open-meteo.com/en/terms)与[许可](https://open-meteo.com/en/licence)。
+默认数据源：[Open-Meteo Forecast API](https://open-meteo.com/en/docs)（2026-12-17 起可换，见第 10 节）。署名处理见第 10 节；使用条件见[条款](https://open-meteo.com/en/terms)与[许可](https://open-meteo.com/en/licence)。
 
 请求始终使用摄氏度和 km/h：
 
 ```text
 /v1/forecast?latitude=…&longitude=…
   &current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m
-  &hourly=temperature_2m,precipitation_probability,weather_code
+  &hourly=temperature_2m,precipitation_probability,weather_code,is_day
   &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max
   &temperature_unit=celsius&wind_speed_unit=kmh
   &forecast_days=5&timezone=auto&timeformat=unixtime
@@ -151,3 +151,68 @@ UI 脚本先私下备份设置，在 finally 恢复 local/server 的原始字节
 ## 8. 已同步文档
 
 `05-protocol.md` 的卡片/设置示例、`06-plugins.md` 的完整天气实现说明、`07-build-deploy.md` 的内置包、`09-roadmap.md` 的天气交付、`14-handoff.md` 的后续授权、`shared/schema/plugin/README.md` 的当前词汇与范围。
+
+## 9. 详情页改版：小时条与范围条（2026-12-17，插件 0.5.0，API 16）
+
+**为什么改**：24 小时曲线没有刻度、没有轴，看不出哪一点是几点、几度，也不知道“现在”在哪，读起来意义不明。参照苹果天气、谷歌天气，把“接下来几小时”和“这几天的范围”分开回答，曲线去掉。所有者看过第一版后的两条意见：图标太密、今天和之后分不出；又说体感、湿度、风速不要写文字，要用图标。第二版据此改成下面这样。
+
+**调研所见**（网上报道，没有逐屏截图，三星、小米的版面细节没有查到）：苹果 10 日预报每天一行、有图标，范围条用 10 天共用刻度，条上的圆点是现在的温度；谷歌新版搜索天气依次是当前天气、逐小时、可点的 10 日列表；华为是卡片式加动态背景；有设计文章指出逐小时列表连着几小时是同一个天气就看不出“什么时候变”。结论：每天的图标保留，密度靠“一天一行”和留白解决，不靠去图标。
+
+**详情页**（`views/detail.json`，`split` 版式：竖屏上 40% 下 60%，横屏左 40% 右 60%）：
+
+- 上半（主体）：大图标、当前温度、一句天气概述（含今天的最高最低）、三项读数、地点与数据来源。三项读数是 `strip`（`inline` 样式）：温度计加体感温度，水滴加湿度，风加风速，只写数值，没有“体感 / 湿度 / 风速”字样；字样留给读屏软件（`label`）。
+- 下半，两块，各有一行 14sp 的小标题（“逐小时”“逐日”，不带数字，十一种语言各一个词）：
+  - **逐小时**：`strip`（`stack` 样式），6 格，现在起每 4 小时一格（覆盖约 20 小时），第一格写“现在”。每格 `@hour` 小时、天气图标、温度，降水概率不低于 20% 时在下面小字显示。夜间用夜间图标（来自逐小时 `is_day`；缓存里没有这个字段的旧数据按白天处理）。不滚动，横向滑动仍然翻页。
+  - **逐日**：5 天，每天一行：星期（今天写“今天”）、天气图标、降水概率（≥20% 才写）、最低温、范围条、最高温。所有行共用同一个刻度，不窄于 8 °C（华氏 14 °F）。今天那一行有底色、强调色标题，并在条上多一个圆点表示现在的温度。当天的天气文字（“毛毛雨”）不再画出来，由图标和降水概率表达，读屏软件仍会读。
+- 五天在竖屏和横屏都一屏放下，不用滚动（第一版只露出 4 天）。
+
+**首页预报卡**（`views/forecast.json`）：左上写“今天”，下面是今天最低到最高的范围条，同样带“现在”的圆点；`detail` 仍是一句天气概述。磁贴里的轨道是前景色的淡化色，所以能分出整周范围和今天范围。
+
+**状态**（`main.lua`）：删除 `hourly`、`highlight`、`hourlyTitle`、`metrics`；新增 `hours`（最多 6 格，每格 `time` / `icon` / `temp` / `rain`）、`hourNow`、`facts`（三格，每格 `icon` / `value` / `label`）、`days[i].title / low / high / from / to / now / note / subtitle`（`subtitle` 只给读屏）、`dayNow`、`rangeMin` / `rangeMax`、`todayLow` / `todayHigh` / `nowValue`。所有新值在没有数据时是空字符串或空数组，不是 0。刻度、范围与现在的位置都在 Lua 里按用户单位算好，原生层只画。新增翻译键 `percent`、`speed`、`today`、`hours_title`、`days_title`（十一种语言）。
+
+**平台**：新增 API 16（`strip`、`progress` 的 `min` / `from` / `marker`、`list` 的 `range`、`@hour`）和三个图标 `thermometer`、`droplet`、`wind`，细则见 [06-plugins.md](06-plugins.md) 的 API 16 一节。ADR-044 的限制照旧：只用 72 / 32 / 18 / 14sp、无分隔线与阴影、无装饰符号，图表一根线、无基线、无网格、无坐标轴。
+
+**磁贴上的范围条**：磁贴把前景、强调、分隔线全部映射成同一种前景色，轨道和填充看起来是同一条线（真机第一次装上时就是这样）。现在磁贴的分隔线用同一前景色的约 30% 透明度（`Palette.faded`），轨道比填充淡，与模拟器里 `#ffffff44` 的画法一致。普通进度条的轨道在磁贴里也一并变淡。
+
+**百分比**：降水概率与湿度走翻译键 `percent`（`{value}%`），数字随语言显示（阿拉伯语为阿拉伯-印度数字）。
+
+**待办（合并时）**：`link/p0-probes` 把 API 16–15 另作它用，两条线合并前要重新编号，见 06-plugins.md 同节末尾。
+
+**验证**：JVM 单测（范围几何、`@hour`、schema 的 API 门槛和新字段、磁贴淡化色、图标名单）；`android/app/src/testNative/run.sh` 里天气的 Lua 测试（6 格小时条、夜间图标与旧缓存、时钟前进后的小时格、共用刻度的日条、平稳一周的最小跨度含华氏、三项读数、今天的名字与降水提示），并对三条规则（最小跨度、`is_day`、降水 20% 门槛）各做过一次变异确认会被测试抓到；模拟器类型检查。真机（HUA0BWUT）截图见 `artifacts/weather/redesign/`：开始页磁贴、详情页竖屏、横屏、深色、阿拉伯语从右到左；用 UI Automator 看过读屏文字。真机上未做横滑翻页、性能采样（`weather_perf.py`、`bench.sh` 需先告知所有者）。
+
+**测试时的坑**：所有者开着睡眠模式（00:00 到 08:20）。这段时间屏幕按设计是黑的，`screencap` 和录屏也是全黑，LocalSend 与 AirPlay 同时停止应答。要看画面，用调试接收器临时切白天：`am broadcast -n moe.kiwi.thinkos/.DebugReceiver --es command mode --es value day`，测完用不带 `value` 的 `mode` 清掉，同样方式清 `theme`、`lux`、`hold_attention`、`orientation`（10）和 `locale`。
+
+## 10. 多个数据源与 Key（2026-12-17，插件 0.6.0）
+
+**为什么**：Open-Meteo 免费接口只限非商业使用，署名又要写在页面上；所有者要求更多接口可选，Key 放在 ThinkOS 伙伴里设置，页面上的署名要低调。
+
+**设置**（`plugins/weather/manifest.json`，`provider` 是普通选项，Key 一类是 `remote`，设备上不能输入）：
+
+| 设置 | 说明 |
+|---|---|
+| `provider` | `open-meteo`（默认）、`weatherapi`、`qweather`、`metno` |
+| `openmeteo_key` | Open-Meteo 付费 Key，加在查询串 `apikey=`；商用时同时把 `endpoint` 改成 `customer-api.open-meteo.com` |
+| `weatherapi_key` | WeatherAPI.com 的 Key，放在查询串 `key=`（它只认这一种） |
+| `qweather_key`、`qweather_host` | 和风的 Key（放在请求头 `X-QW-Api-Key`）与自己的 API Host；Host 只接受 `*.qweatherapi.com` 与 `*.qweather.com`，别的域名直接拒绝，Key 不会发到别处 |
+| `metno_contact` | MET Norway 要求请求头标明应用和可联系的地址；默认是本项目的公开地址 `github.com/TennousuAthena/ThinkOS`，清空后会提示 |
+
+每项只在对应的 `provider` 选中时出现（`depends`）。Key 是 `secret`：只写不读，不进日志、诊断和导出；设备上显示“已设置 / 在伙伴里设置”。**这条路依赖 Link**：伙伴经 Link 写设置，Link 目前不在 main 上，所以带 Key 的源要装带 Link 的版本才设得了。
+
+**结构**：每个源一个模块（`provider_openmeteo.lua`、`provider_weatherapi.lua`、`provider_qweather.lua`、`provider_metno.lua`），注册在 `providers.lua`。模块把各家的回答统一成 Open-Meteo 的形状（摄氏、km/h、WMO 天气码、Unix 秒）再交给 `forecast.validate`，页面和缓存不知道有几个源。缓存里记着是哪个源的：换源时旧数据立刻不显示，旧缓存（没有这个字段）按 Open-Meteo 的算。`calendar.lua` 用纯算术读 ISO 时间和 HTTP 日期，没有宿主调用。缺 Key 或缺主机时不发请求，位置行写出缺什么；Key 被拒、请求太频繁、MET 拒绝请求头，位置行各有一句话，按原来的 1、2、5、15 分钟退避，日志里不含 Key。
+
+**各源的事实与没验证过的部分**（2026-12-17 查的官方文档与一次真实请求）：
+
+| 源 | 已核对 | 没核对或有限制 |
+|---|---|---|
+| Open-Meteo | 沿用原来的实现与测试 | 免费版只限非商业 |
+| MET Norway | 用真实的香港回答（2026-12-16，保存在 `tools/tests/fixtures/weather/metno_compact.json`）测过；坐标截成 4 位小数；`Expires` 之前不再请求；全应用每秒不超过 20 次 | 没有体感温度（按气温、湿度、风速估算）；非北欧没有降水概率（不写）；今天的最高最低只含还没过去的时段；条款说移动应用“不应直接访问 API，建议经缓存代理”，设备多了要重新考虑 |
+| WeatherAPI.com | 文档的字段、错误码（401/403/429，2009 表示套餐不含）、61 个天气码 | **没用真 Key 试过**；样本是按文档做的仿真数据（`synthetic.py`），不是真实回答；免费版预报天数没查实，先要 5 天，被拒就退到 3 天并记住；是否强制回链没查到 |
+| 和风天气 | v1 的 current、hourly、daily 字段与天气码；`X-QW-Api-Key` 请求头 | **没用真 Key 试过**，样本同样是仿真；文档在从 v7 迁到 v1，免费额度没查到；**2027-01-01 起 API KEY 方式会限每日请求量，官方推荐 JWT**（需要 Ed25519 签名，插件里没有密码学接口，要么限量内用，要么以后由伙伴代签）；响应里的 `attributions` 要求随数据展示，现在只写短名，完整署名在许可页 |
+
+**署名**：详情页和首页卡片都只在位置行末尾写数据源的短名（“香港  Open-Meteo”；首页卡片 2026-12-17 补改，之前它还是单独一行），不再单独占一行，也不再写“.com”和“CC BY 4.0”；完整署名（许可、官网、数据经过换算）在 `THIRD_PARTY_NOTICES.md` 的“天气数据来源”，即设备的“关于 / 许可”页。这是对 CC BY 4.0“在显示数据的地方附近注明来源并给出许可链接”的一种较轻的读法，不是法律意见；设备上没有浏览器，链接放不进页面。要不要在页面上再多一点，所有者决定。
+
+**不变量**：不同的源给同一份天气，页面要一样（测试里 WeatherAPI、和风的仿真样本由 Open-Meteo 的样本换算而来，逐项比对）。小时条第一格永远是“现在”，哪怕某个源的小时数据从下一个整点开始。
+
+**验证**：原生 Lua 测试 34 项（日历、注册表、各源的缺 Key、被拒、限流、换源、缓存、Key 不进日志）；对 QWeather 主机检查、MET 的 `Expires`、换源丢弃旧数据、Key 变化触发刷新、WeatherAPI 的 3 天退让各做过一次破坏性修改，都被测试抓到；JVM 单测覆盖 `remote` 字段与描述器；共享设置向量让 Kotlin 与 Python 的校验一致。真机（HUA0BWUT，装在带 Link 与 LocalSend 的安装树上，2026-12-17）：MET Norway 取到真实的香港数据并正常显示（位置行“香港  MET Norway”，体感温度是估算，所以会和 Open-Meteo 差几度）；选了 WeatherAPI 而没有 Key 时位置行写“在伙伴里设置 Key”、不发请求；设置页的 Key 行显示“在伙伴里设置”，点它没有键盘也没有对话框；改回 Open-Meteo 后设置恢复原样（没有留下天气的本地覆盖）。WeatherAPI 与和风要所有者给 Key（经伙伴写入）才能真机验证；伙伴真实写入 `remote` 字段也没有试过。
+
+**顺带发现的已有缺陷**（不是这次改的）：真机上 03:06 应用崩溃一次，`NetworkOnMainThreadException`，栈在 `PluginHttp.onNetworkChanged()`（`net/PluginHttp.kt`）里 `connectionPool.evictAll()` 在主线程关 TLS 连接。它由 `DeviceControl` 的网络变化回调在主线程触发，main 上就是这样。Wi-Fi 一变、连接池里有 HTTPS 连接就会崩，应用被拉起后恢复。修法是把清连接池挪到网络线程，需要所有者点头，这次没有动。

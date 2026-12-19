@@ -280,6 +280,8 @@
   "setting.onboarding.idle_s": "Setup idle timeout",
   "form.region.search": "Search regions",
   "form.region.all": "All regions",
+  "form.remote.set": "Set",
+  "form.remote.unset": "Set in Companion",
   "setting.onboarding.greeting_s": "Greeting interval",
   "setting.onboarding.initialized": "Setup initialized",
   "setting.plugins.auto_update": "Auto-update plugins",

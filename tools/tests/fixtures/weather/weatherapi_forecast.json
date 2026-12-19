@@ -1,0 +1,1017 @@
+{
+ "location": {
+  "name": "Hong Kong",
+  "region": "Hong Kong",
+  "country": "Hong Kong",
+  "lat": 22.28,
+  "lon": 114.15,
+  "tz_id": "Asia/Hong_Kong",
+  "localtime_epoch": 1793332800,
+  "localtime": "2026-10-30 12:00"
+ },
+ "current": {
+  "last_updated_epoch": 1793332800,
+  "last_updated": "2026-10-30 12:00",
+  "temp_c": 23.4,
+  "is_day": 1,
+  "condition": {
+   "text": "x",
+   "icon": "",
+   "code": 1003
+  },
+  "wind_kph": 12.8,
+  "humidity": 68,
+  "feelslike_c": 25.2
+ },
+ "forecast": {
+  "forecastday": [
+   {
+    "date": "2026-10-30",
+    "date_epoch": 1793289600,
+    "day": {
+     "maxtemp_c": 27,
+     "mintemp_c": 21,
+     "daily_chance_of_rain": 20,
+     "daily_chance_of_snow": 0,
+     "condition": {
+      "text": "x",
+      "icon": "//cdn.weatherapi.com/weather/64x64/day/116.png",
+      "code": 1003
+     }
+    },
+    "hour": [
+     {
+      "time_epoch": 1793289600,
+      "time": "2026-10-30 00:00",
+      "temp_c": 23.0,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793293200,
+      "time": "2026-10-30 01:00",
+      "temp_c": 23.8,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793296800,
+      "time": "2026-10-30 02:00",
+      "temp_c": 24.5,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793300400,
+      "time": "2026-10-30 03:00",
+      "temp_c": 25.1,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793304000,
+      "time": "2026-10-30 04:00",
+      "temp_c": 25.6,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793307600,
+      "time": "2026-10-30 05:00",
+      "temp_c": 25.9,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793311200,
+      "time": "2026-10-30 06:00",
+      "temp_c": 26.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793314800,
+      "time": "2026-10-30 07:00",
+      "temp_c": 25.9,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793318400,
+      "time": "2026-10-30 08:00",
+      "temp_c": 25.6,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793322000,
+      "time": "2026-10-30 09:00",
+      "temp_c": 25.1,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793325600,
+      "time": "2026-10-30 10:00",
+      "temp_c": 24.5,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793329200,
+      "time": "2026-10-30 11:00",
+      "temp_c": 23.8,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793332800,
+      "time": "2026-10-30 12:00",
+      "temp_c": 23.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793336400,
+      "time": "2026-10-30 13:00",
+      "temp_c": 22.2,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793340000,
+      "time": "2026-10-30 14:00",
+      "temp_c": 21.5,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793343600,
+      "time": "2026-10-30 15:00",
+      "temp_c": 20.9,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793347200,
+      "time": "2026-10-30 16:00",
+      "temp_c": 20.4,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793350800,
+      "time": "2026-10-30 17:00",
+      "temp_c": 20.1,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793354400,
+      "time": "2026-10-30 18:00",
+      "temp_c": 20.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793358000,
+      "time": "2026-10-30 19:00",
+      "temp_c": 20.1,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793361600,
+      "time": "2026-10-30 20:00",
+      "temp_c": 20.4,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793365200,
+      "time": "2026-10-30 21:00",
+      "temp_c": 20.9,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793368800,
+      "time": "2026-10-30 22:00",
+      "temp_c": 21.5,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793372400,
+      "time": "2026-10-30 23:00",
+      "temp_c": 22.2,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     }
+    ]
+   },
+   {
+    "date": "2026-10-31",
+    "date_epoch": 1793376000,
+    "day": {
+     "maxtemp_c": 26,
+     "mintemp_c": 22,
+     "daily_chance_of_rain": 80,
+     "daily_chance_of_snow": 0,
+     "condition": {
+      "text": "x",
+      "icon": "//cdn.weatherapi.com/weather/64x64/day/116.png",
+      "code": 1183
+     }
+    },
+    "hour": [
+     {
+      "time_epoch": 1793376000,
+      "time": "2026-10-31 00:00",
+      "temp_c": 23.0,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793379600,
+      "time": "2026-10-31 01:00",
+      "temp_c": 23.8,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793383200,
+      "time": "2026-10-31 02:00",
+      "temp_c": 24.5,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793386800,
+      "time": "2026-10-31 03:00",
+      "temp_c": 25.1,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793390400,
+      "time": "2026-10-31 04:00",
+      "temp_c": 25.6,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793394000,
+      "time": "2026-10-31 05:00",
+      "temp_c": 25.9,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793397600,
+      "time": "2026-10-31 06:00",
+      "temp_c": 26.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793401200,
+      "time": "2026-10-31 07:00",
+      "temp_c": 25.9,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793404800,
+      "time": "2026-10-31 08:00",
+      "temp_c": 25.6,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793408400,
+      "time": "2026-10-31 09:00",
+      "temp_c": 25.1,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793412000,
+      "time": "2026-10-31 10:00",
+      "temp_c": 24.5,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793415600,
+      "time": "2026-10-31 11:00",
+      "temp_c": 23.8,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793419200,
+      "time": "2026-10-31 12:00",
+      "temp_c": 23.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793422800,
+      "time": "2026-10-31 13:00",
+      "temp_c": 22.2,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793426400,
+      "time": "2026-10-31 14:00",
+      "temp_c": 21.5,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793430000,
+      "time": "2026-10-31 15:00",
+      "temp_c": 20.9,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793433600,
+      "time": "2026-10-31 16:00",
+      "temp_c": 20.4,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793437200,
+      "time": "2026-10-31 17:00",
+      "temp_c": 20.1,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793440800,
+      "time": "2026-10-31 18:00",
+      "temp_c": 20.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793444400,
+      "time": "2026-10-31 19:00",
+      "temp_c": 20.1,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793448000,
+      "time": "2026-10-31 20:00",
+      "temp_c": 20.4,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793451600,
+      "time": "2026-10-31 21:00",
+      "temp_c": 20.9,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793455200,
+      "time": "2026-10-31 22:00",
+      "temp_c": 21.5,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793458800,
+      "time": "2026-10-31 23:00",
+      "temp_c": 22.2,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     }
+    ]
+   },
+   {
+    "date": "2026-11-01",
+    "date_epoch": 1793462400,
+    "day": {
+     "maxtemp_c": 25,
+     "mintemp_c": 21,
+     "daily_chance_of_rain": 40,
+     "daily_chance_of_snow": 0,
+     "condition": {
+      "text": "x",
+      "icon": "//cdn.weatherapi.com/weather/64x64/day/116.png",
+      "code": 1009
+     }
+    },
+    "hour": [
+     {
+      "time_epoch": 1793462400,
+      "time": "2026-11-01 00:00",
+      "temp_c": 23.0,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793466000,
+      "time": "2026-11-01 01:00",
+      "temp_c": 23.8,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793469600,
+      "time": "2026-11-01 02:00",
+      "temp_c": 24.5,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793473200,
+      "time": "2026-11-01 03:00",
+      "temp_c": 25.1,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793476800,
+      "time": "2026-11-01 04:00",
+      "temp_c": 25.6,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793480400,
+      "time": "2026-11-01 05:00",
+      "temp_c": 25.9,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793484000,
+      "time": "2026-11-01 06:00",
+      "temp_c": 26.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793487600,
+      "time": "2026-11-01 07:00",
+      "temp_c": 25.9,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793491200,
+      "time": "2026-11-01 08:00",
+      "temp_c": 25.6,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793494800,
+      "time": "2026-11-01 09:00",
+      "temp_c": 25.1,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793498400,
+      "time": "2026-11-01 10:00",
+      "temp_c": 24.5,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793502000,
+      "time": "2026-11-01 11:00",
+      "temp_c": 23.8,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793505600,
+      "time": "2026-11-01 12:00",
+      "temp_c": 23.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793509200,
+      "time": "2026-11-01 13:00",
+      "temp_c": 22.2,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793512800,
+      "time": "2026-11-01 14:00",
+      "temp_c": 21.5,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793516400,
+      "time": "2026-11-01 15:00",
+      "temp_c": 20.9,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793520000,
+      "time": "2026-11-01 16:00",
+      "temp_c": 20.4,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793523600,
+      "time": "2026-11-01 17:00",
+      "temp_c": 20.1,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793527200,
+      "time": "2026-11-01 18:00",
+      "temp_c": 20.0,
+      "is_day": 1,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793530800,
+      "time": "2026-11-01 19:00",
+      "temp_c": 20.1,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793534400,
+      "time": "2026-11-01 20:00",
+      "temp_c": 20.4,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793538000,
+      "time": "2026-11-01 21:00",
+      "temp_c": 20.9,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793541600,
+      "time": "2026-11-01 22:00",
+      "temp_c": 21.5,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     },
+     {
+      "time_epoch": 1793545200,
+      "time": "2026-11-01 23:00",
+      "temp_c": 22.2,
+      "is_day": 0,
+      "chance_of_rain": 20,
+      "chance_of_snow": 0,
+      "condition": {
+       "text": "x",
+       "icon": "",
+       "code": 1003
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

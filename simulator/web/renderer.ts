@@ -370,8 +370,8 @@ export class Renderer {
     if (definition.widget) { this.widget(definition, context, b, 'large'); return; }
     if (!definition.children) { this.component(definition, context, b, key); return; }
     const children = this.visibleGroup(definition, context), dense = b.h / DENSITY < 340 && children.length >= 4;
-    const fixed: Record<string, number> = { text: 48, icon: 52, progress: 24, tabs: 48, slider: 52, seekbar: 52, controls: 64, toggle: 88 };
-    const measured = children.map((c: Json) => dp(c.type === 'text' ? ({ display: dense ? 40 : 88, title: dense ? 28 : 44, caption: 36 }[c.style as string] ?? 48) : c.type === 'progress' && c.style === 'ring' ? 112 : fixed[c.type] ?? 120));
+    const fixed: Record<string, number> = { text: 48, icon: 52, progress: 24, tabs: 48, slider: 52, seekbar: 52, controls: 64, toggle: 88, strip: 128 };
+    const measured = children.map((c: Json) => dp(c.type === 'text' ? ({ display: dense ? 40 : 88, title: dense ? 28 : 44, caption: 36 }[c.style as string] ?? 48) : c.type === 'progress' && c.style === 'ring' ? 112 : c.type === 'strip' ? (c.style === 'inline' ? 44 : 128) : fixed[c.type] ?? 120));
     const weights = children.map((c: Json) => Number.isFinite(c.weight) ? c.weight : Object.hasOwn(fixed, c.type) ? 0 : 1);
     const allocation = verticalHeights(b.h, measured, weights, dp(dense ? 6 : 12)); let y = b.y + allocation.offset;
     children.forEach((c: Json, i: number) => { const copy = dense && c.type === 'text' ? { ...c, style: c.style === 'display' ? 'title' : c.style === 'title' ? 'body' : c.style } : c; this.component(copy, context, { x: b.x, y, w: b.w, h: allocation.heights[i] }, `${key}:${i}`); y += allocation.heights[i] + allocation.gap; });
@@ -388,6 +388,7 @@ export class Renderer {
         case 'progress': this.progress(d, c, b); break;
         case 'chart': this.chart(d, c, b); break;
         case 'list': this.list(d, c, b, ident + (d.scrollKey ? ':'+text(d.scrollKey,c) : '')); break;
+        case 'strip': this.strip(d, c, b); break;
         case 'grid': this.grid(d, c, b, ident); break;
         case 'tabs': this.tabs(d, c, b); break;
         case 'form': this.form(d, c, b, ident); break;
@@ -461,7 +462,26 @@ export class Renderer {
     if (seconds) hand(date.getUTCSeconds() * Math.PI / 30, r * .8, Math.max(1, r * .009), this.palette.accent); this.circle(x, y, r * .04, this.palette.accent);
   }
 
+  /** A number from a binding; a missing or empty one is NaN, never 0 (an empty marker must not become a dot at zero). */
+  private optionalNumber(raw: any, c: Context, item?: any) { const value = bound(raw, c, item); return value == null || value === '' ? NaN : Number(value); }
+
+  /** Track, filled range and a dot for one value, as drawRange() of BuiltinComponents.kt: inset by the dot's radius, mirrored for right-to-left. */
+  private rangeBar(b: Box, from: number, to: number, min: number, max: number, marker: number) {
+    const radius = Math.min(dp(5), b.w / 2), left = b.x + radius, right = Math.max(left, b.x + b.w - radius), y = b.y + b.h / 2, width = max - min;
+    this.line(left, y, right, y, this.palette.divider, dp(4));
+    if (![from, to, min, max].every(Number.isFinite) || !(width > 0) || !Number.isFinite(width)) return;
+    const at = (value: number) => Math.max(0, Math.min(1, (value - min) / width)), place = (fraction: number) => this.rtl() ? right - (right - left) * fraction : left + (right - left) * fraction;
+    const first = place(at(Math.min(from, to))), second = place(at(Math.max(from, to)));
+    this.line(first, y, first === second ? second + .01 : second, y, this.palette.accent, dp(4));
+    if (Number.isFinite(marker)) this.circle(place(at(marker)), y, dp(5), this.palette.primary);
+  }
+
   private progress(d: Json, c: Context, b: Box) {
+    if (d.style !== 'ring' && (d.min != null || d.from != null || d.marker != null)) {
+      const low = d.min == null ? 0 : this.optionalNumber(d.min, c), to = this.optionalNumber(d.value, c);
+      this.rangeBar(b, d.from == null ? low : this.optionalNumber(d.from, c), to, low, this.optionalNumber(d.max ?? 1, c), this.optionalNumber(d.marker, c));
+      return;
+    }
     const value = Number(bound(d.value, c)), maximum = Number(bound(d.max ?? 1, c)), valid = Number.isFinite(value) && Number.isFinite(maximum) && maximum > 0;
     const fraction = valid ? Math.max(0, Math.min(1, value / maximum)) : 0;
     if (d.style === 'ring') { const r = Math.max(0, Math.min(b.w, b.h) / 2 - dp(6)), x = b.x + b.w / 2, y = b.y + b.h / 2; this.circle(x, y, r, this.palette.divider, dp(4)); if (valid) { const path = new this.ck.PathBuilder(); path.addArc(this.ck.XYWHRect(x - r, y - r, r * 2, r * 2), -90, fraction * 360); const p = this.paint(this.palette.accent, dp(4)); this.drawPath(path, p); p.delete(); path.delete(); } this.label(valid ? `${Math.round(fraction * 100)}%` : '—', b, { size: 18 }); }
@@ -479,11 +499,28 @@ export class Renderer {
 
   private scrollHit(b: Box, c: Context, key: string, extent: number) { this.addHit({ box: b, pluginId: c.id, scroll: delta => { this.scrolls.set(key, Math.max(0, Math.min(Math.max(0, extent - b.h), (this.scrolls.get(key) ?? 0) + delta))); this.scheduled = true; } }); }
   private list(d: Json, c: Context, b: Box, key: string) {
-    const rows = array(d.items, c).slice(0, 1000), rowH = dp(80), offset = Math.min(this.scrolls.get(key) ?? 0, Math.max(0, rows.length * rowH - b.h)); this.scrollHit(b, c, key, rows.length * rowH);
+    // A row with a range is one line high (title, icon, note, then low end, bar and high end); the others carry a subtitle and are taller.
+    const rangeRows = Boolean(d.item?.range);
+    const rows = array(d.items, c).slice(0, 1000), rowH = dp(rangeRows ? 52 : 80), offset = Math.min(this.scrolls.get(key) ?? 0, Math.max(0, rows.length * rowH - b.h)); this.scrollHit(b, c, key, rows.length * rowH);
     const current = Number(bound(d.current, c));
     rows.forEach((item, index) => { const box = { x: b.x, y: b.y + index * rowH - offset, w: b.w, h: rowH }; if (box.y + box.h < b.y || box.y > b.y + b.h) return;
       const marked = current === index + 1, row = d.item ?? {}, icon = text(row.icon, c, item), trailing = text(row.trailing, c, item), title = text(row.title, c, item), subtitle = text(row.subtitle, c, item);
       if (marked) this.rect(inset(box, dp(2)), this.palette.surface, dp(14));
+      const range = row.range;
+      if (range) {
+        // Everything is placed from the left edge and mirrored as a whole for right-to-left languages.
+        const flip = (px: number, w: number) => this.rtl() ? 2 * box.x + box.w - px - w : px;
+        const left = box.x + dp(8), right = box.x + box.w - dp(8), titleW = dp(64), iconX = left + titleW + dp(4), noteX = iconX + dp(28) + dp(4), lowX = noteX + dp(40) + dp(4);
+        const highX = right - dp(28), barX = lowX + dp(28) + dp(4), barW = Math.max(0, highX - dp(4) - barX);
+        this.label(title, { x: flip(left, titleW), y: box.y, w: titleW, h: box.h }, { size: 18, align: this.rtl() ? 'right' : 'left', lines: 1, color: marked ? this.palette.accent : this.palette.primary });
+        if (icon) this.icon(icon, { x: flip(iconX, dp(28)), y: box.y + (box.h - dp(28)) / 2, w: dp(28), h: dp(28) }, marked ? this.palette.accent : this.palette.primary);
+        this.label(text(range.note, c, item), { x: flip(noteX, dp(40)), y: box.y, w: dp(40), h: box.h }, { size: 14, color: this.palette.accent, align: this.rtl() ? 'right' : 'left', lines: 1 });
+        this.label(text(range.start, c, item), { x: flip(lowX, dp(28)), y: box.y, w: dp(28), h: box.h }, { size: 14, color: this.palette.secondary, align: this.rtl() ? 'left' : 'right', lines: 1 });
+        this.rangeBar({ x: flip(barX, barW), y: box.y + box.h / 2 - dp(6), w: barW, h: dp(12) }, this.optionalNumber(range.from, c, item), this.optionalNumber(range.to, c, item), this.optionalNumber(range.min, c, item), this.optionalNumber(range.max, c, item), this.optionalNumber(range.now, c, item));
+        this.label(text(range.end, c, item), { x: flip(highX, dp(28)), y: box.y, w: dp(28), h: box.h }, { size: 14, color: this.palette.primary, align: this.rtl() ? 'right' : 'left', lines: 1 });
+        if (d.tap) this.addHit({ box, pluginId: c.id, tap: () => this.send(c.id, 'tap', d.tap, index + 1), label: [title, subtitle].filter(Boolean).join(', ') });
+        return;
+      }
       let x = box.x + dp(8); const art = text(row.image,c,item);
       if (art) { this.image({src:art,fit:'contain'},c,{x,y:box.y+dp(16),w:dp(48),h:dp(48)}); x+=dp(60); }
       else if (icon) { this.icon(icon, { x, y: box.y + dp(22), w: dp(36), h: dp(36) }, marked ? this.palette.accent : this.palette.primary); x += dp(48); }
@@ -493,6 +530,44 @@ export class Renderer {
       if (trailing) this.label(trailing, { x: box.x + box.w - trailW, y: box.y, w: trailW - dp(8), h: box.h }, { size: 14, color: this.palette.secondary, align: 'right', lines: 1 });
       if (row.progress != null) this.progress({ value: bound(row.progress, c, item), max: bound(row.max ?? 1, c, item) }, c, { x, y: box.y + box.h - dp(8), w: width, h: dp(4) });
       if (d.tap) this.addHit({ box, pluginId: c.id, tap: () => this.send(c.id, 'tap', d.tap, index + 1), label: title });
+    });
+  }
+
+  /** Width of a text as drawn by label(), to centre an icon and its value as a pair. Made when first needed, so nothing here touches the DOM at load. */
+  private measureContext?: CanvasRenderingContext2D;
+  private textWidth(value: string, size: number, weight = 400) {
+    this.measureContext ??= document.createElement('canvas').getContext('2d')!;
+    this.measureContext.font = `${weight} ${size * DENSITY * (this.scene?.fontScale ?? 1)}px system-ui, sans-serif`;
+    return this.measureContext.measureText(value).width;
+  }
+
+  /**
+   * A fixed row of equal cells that does not scroll. `stack`: title, icon, value and caption (a title or caption the item does not
+   * declare has no row); `inline`: an icon beside its value, one line high. The cell named by `current` is emphasised.
+   */
+  private strip(d: Json, c: Context, b: Box) {
+    const cells = array(d.items, c).slice(0, 12); if (!cells.length) return;
+    const row = d.item ?? {}, inline = d.style === 'inline', hasTitle = !inline && row.title != null, hasCaption = !inline && row.caption != null;
+    const current = this.optionalNumber(d.current, c), top = b.y + dp(8);
+    // Equal cells for the stacked style; an inline cell takes a share of the row in proportion to what it has to say, as on the device.
+    const natural = cells.map((item, index) => inline ? dp(28) + dp(8) + this.textWidth(text(row.value, c, item), 18, current === index + 1 ? 500 : 400) + dp(4) : 1);
+    const total = natural.reduce((sum, value) => sum + value, 0) || 1;
+    const widths = natural.map(value => b.w * value / total), offsets = widths.map((_, index) => widths.slice(0, index).reduce((sum, value) => sum + value, 0));
+    cells.forEach((item, index) => {
+      const width = widths[index], x = b.x + (this.rtl() ? b.w - offsets[index] - width : offsets[index]), marked = current === index + 1, weight = marked ? 500 : 400;
+      const icon = text(row.icon, c, item), value = text(row.value, c, item);
+      if (inline) {
+        const textW = Math.min(width - dp(36), this.textWidth(value, 18, weight)), pair = dp(28) + dp(8) + textW, start = x + Math.max(0, (width - pair) / 2);
+        const iconX = this.rtl() ? start + textW + dp(8) : start, valueX = this.rtl() ? start : start + dp(28) + dp(8);
+        if (icon) this.icon(icon, { x: iconX, y: top, w: dp(28), h: dp(28) }, this.palette.primary);
+        this.label(value, { x: valueX, y: top, w: textW + 1, h: dp(28) }, { size: 18, lines: 1, weight, align: this.rtl() ? 'right' : 'left' });
+        return;
+      }
+      if (hasTitle) this.label(text(row.title, c, item), { x, y: top, w: width, h: dp(20) }, { size: 14, color: marked ? this.palette.accent : this.palette.secondary, lines: 1, weight });
+      const iconTop = top + (hasTitle ? dp(28) : 0);
+      if (icon) this.icon(icon, { x: x + (width - dp(32)) / 2, y: iconTop, w: dp(32), h: dp(32) }, this.palette.primary);
+      this.label(value, { x, y: iconTop + dp(40), w: width, h: dp(24) }, { size: 18, lines: 1, weight });
+      if (hasCaption) this.label(text(row.caption, c, item), { x, y: iconTop + dp(68), w: width, h: dp(20) }, { size: 14, color: this.palette.accent, lines: 1 });
     });
   }
 

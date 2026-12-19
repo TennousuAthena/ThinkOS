@@ -20,20 +20,20 @@
           "style": "body"
         },
         {
-          "type": "text",
-          "value": "{{metrics}}",
-          "style": "caption"
+          "type": "strip",
+          "style": "inline",
+          "items": "{{facts}}",
+          "item": {
+            "icon": "{{.icon}}",
+            "value": "{{.value}}",
+            "label": "{{.label}}"
+          }
         },
         {
           "type": "text",
-          "value": "{{cardInfo}}",
+          "value": "{{cardInfo}}  {{source}}",
           "style": "caption",
           "tap": "refresh"
-        },
-        {
-          "type": "text",
-          "value": "{{source}}  {{licence}}",
-          "style": "caption"
         }
       ]
     },
@@ -41,15 +41,24 @@
       "children": [
         {
           "type": "text",
-          "value": "{{hourlyTitle}}",
-          "style": "body"
+          "value": "@hours_title",
+          "style": "caption"
         },
         {
-          "type": "chart",
-          "style": "area",
-          "values": "{{hourly}}",
-          "highlight": "{{highlight}}",
-          "weight": 1
+          "type": "strip",
+          "items": "{{hours}}",
+          "item": {
+            "title": "{{.time}}",
+            "icon": "{{.icon}}",
+            "value": "{{.temp}}",
+            "caption": "{{.rain}}"
+          },
+          "current": "{{hourNow}}"
+        },
+        {
+          "type": "text",
+          "value": "@days_title",
+          "style": "caption"
         },
         {
           "type": "list",
@@ -58,9 +67,19 @@
             "icon": "{{.icon}}",
             "title": "{{.title}}",
             "subtitle": "{{.subtitle}}",
-            "trailing": "{{.trailing}}"
+            "range": {
+              "from": "{{.from}}",
+              "to": "{{.to}}",
+              "min": "{{rangeMin}}",
+              "max": "{{rangeMax}}",
+              "now": "{{.now}}",
+              "start": "{{.low}}",
+              "end": "{{.high}}",
+              "note": "{{.note}}"
+            }
           },
-          "weight": 2
+          "weight": 1,
+          "current": "{{dayNow}}"
         }
       ]
     }

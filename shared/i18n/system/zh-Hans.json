@@ -280,6 +280,8 @@
   "setting.onboarding.idle_s": "引导空闲退出",
   "form.region.search": "搜索地区",
   "form.region.all": "所有地区",
+  "form.remote.set": "已设置",
+  "form.remote.unset": "在伙伴里设置",
   "setting.onboarding.greeting_s": "问候轮换间隔",
   "setting.onboarding.initialized": "引导已初始化",
   "setting.plugins.auto_update": "自动更新插件",

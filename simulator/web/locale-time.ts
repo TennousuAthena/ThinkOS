@@ -174,6 +174,7 @@ export function formatTime(ms:number,spec:string,zone:string|null|undefined,loca
   const shifted=ms+zoneType(zone,ms,home).offset*1000,date=new Date(shifted);
   if(spec.startsWith('@')){
     const name=spec.slice(1);let options=named[name];
+    if(name==='hour')options={hour:'numeric',hourCycle:hour24?'h23':'h12'};
     if(name==='time'||name==='timeSeconds')options={hour:hour24?'2-digit':'numeric',minute:'2-digit',...(name==='timeSeconds'?{second:'2-digit' as const}:{}),hourCycle:hour24?'h23':'h12'};
     // Formats.pattern returns the bare name; apply the same raw-pattern validation below.
     if(options)return dateFormat(locale,options).format(shifted).replaceAll('\u202f',' ');

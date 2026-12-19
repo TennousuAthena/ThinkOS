@@ -218,6 +218,24 @@ object RenderGeometry {
         return (value / maximum).coerceIn(0.0, 1.0)
     }
 
+    /** Where a range sits on a track, as fractions 0..1 of its length; [marker] is where a single value ("now") sits. */
+    data class RangeSpan(val start: Double, val end: Double, val marker: Double?)
+
+    /**
+     * A range [from]..[to] on the scale [min]..[max]. The scale is shared by every bar that is meant to be compared, so it is
+     * given, never derived from one bar. Null when a number is missing or not finite or the scale is empty: nothing is drawn
+     * then, rather than a bar that says something else. A reversed range is put the right way round, and anything outside the
+     * scale is held at its edge.
+     */
+    fun range(from: Double?, to: Double?, min: Double?, max: Double?, marker: Double? = null): RangeSpan? {
+        if (from == null || to == null || min == null || max == null) return null
+        if (!from.isFinite() || !to.isFinite() || !min.isFinite() || !max.isFinite()) return null
+        val width = max - min
+        if (!width.isFinite() || width <= 0) return null
+        fun at(value: Double) = ((value - min) / width).coerceIn(0.0, 1.0)
+        return RangeSpan(at(minOf(from, to)), at(maxOf(from, to)), marker?.takeIf(Double::isFinite)?.let(::at))
+    }
+
     data class Point(val x: Double, val y: Double)
     data class ChartProjection(val points: List<Point?>, val baselineY: Double, val minimum: Double, val maximum: Double)
 

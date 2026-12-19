@@ -504,7 +504,8 @@ internal class TileView(
         val safe = TileColor.nightSafe(color, night)
         shape.setColor(safe)
         val fg = TileColor.nightForeground(safe, night)
-        val derived = Palette(safe, safe, fg, fg, fg, fg, fg, fg, fg)
+        // The divider is the track of a bar and the hairline of a list: the foreground colour, faded, so it is told from the fill.
+        val derived = Palette(safe, safe, fg, fg, fg, fg, Palette.faded(fg), fg, fg)
         // A photo sits under its own scrim, whatever the fallback colour would have chosen.
         val textColor = if (showingPicture) Color.WHITE else fg
         value.setTextColor(textColor)

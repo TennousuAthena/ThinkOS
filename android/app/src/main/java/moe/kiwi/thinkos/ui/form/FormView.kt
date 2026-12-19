@@ -627,6 +627,8 @@ internal class FormView(context: Context, private val host: FormHost) : FrameLay
         }
 
         private fun activate() {
+            // Set from the companion: there is nothing to type here.
+            if (field.optBoolean("remote")) return
             val key = field.optString("key")
             when (field.optString("type")) {
                 "bool" -> host.emit("form.change", listOf(key, !(toggle?.checked ?: field.optBoolean("value"))))

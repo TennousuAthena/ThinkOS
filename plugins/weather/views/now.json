@@ -19,12 +19,7 @@
     },
     {
       "type": "text",
-      "value": "{{cardInfo}}",
-      "style": "caption"
-    },
-    {
-      "type": "text",
-      "value": "{{source}}",
+      "value": "{{cardInfo}}  {{source}}",
       "style": "caption"
     }
   ]

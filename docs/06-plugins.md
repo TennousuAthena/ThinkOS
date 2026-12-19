@@ -94,7 +94,7 @@ APK 根索引 `assets/plugins/index.json` 为 `{plugins:[上述完整索引…]}
 |---|---|
 | 页面版式 `layout` | API 1：`stacks` / `focus` / 设置专用 `form`（§11.3）；API 2：`split` / `stage`；API 4：`tiles`；API 5：`aero`；API 6：`focus` / `split` / `stage` 的槽位可放 `{"widget":"<plugin>.<id>"}` |
 | 卡片模板 `template` | API 1：`glance`；API 4：`tile`；M1 媒体与列表模板待实现 |
-| 组件 `type` | API 1：`text` / `icon` / `clock`，`form` 只用于设置版式；API 2：`progress` / `chart` / `list` / `daylight` / `moon`；API 3：`image` / `carousel`；API 7：`video` / `controls` / `seekbar`（需 `media` 权限，§6.10）；API 8：`nowplaying`（需 `media` 权限）/ `tabs`，`list` 可带 `current`（§4.1.2） |
+| 组件 `type` | API 1：`text` / `icon` / `clock`，`form` 只用于设置版式；API 2：`progress` / `chart` / `list` / `daylight` / `moon`；API 3：`image` / `carousel`；API 7：`video` / `controls` / `seekbar`（需 `media` 权限，§6.10）；API 8：`nowplaying`（需 `media` 权限）/ `tabs`，`list` 可带 `current`（§4.1.2）；API 16：`strip`（固定一排、不滚动的单元条，见本文 API 16 一节） |
 | `clock.style` | `digital` / `analog` / `solar` / `world` / `float` |
 | `text.style` | `display` / `title` / `body` / `caption` |
 
@@ -106,9 +106,9 @@ API 2 的固定组件与内容字段：
 
 | 组件 | 内容字段 |
 |---|---|
-| `progress` | `value` / `max`（默认 1，可绑定）；`style` 为 `bar` / `ring`，非法范围显示空轨道 |
+| `progress` | `value` / `max`（默认 1，可绑定）；`style` 为 `bar` / `ring`，非法范围显示空轨道；API 16 起 `bar` 可加 `min` / `from` / `marker` 画范围条（见 API 16 一节） |
 | `chart` | `values` 为数值数组或 `"{{路径}}"`，最多 168 点；`style` 为 `line` / `bar` / `area`；`min` / `max` / `highlight` 可绑定，高亮索引从 1 开始；缺值保留间隔，不连线跨过缺值 |
-| `list` | `items: "{{数组路径}}"`，`item`含icon/title/subtitle/trailing/progress/max；原生列表复用行并滚动 |
+| `list` | `items: "{{数组路径}}"`，`item`含icon/title/subtitle/trailing/progress/max；API 16 起可加 `range`；原生列表复用行并滚动 |
 | `daylight` | `path` 指向 `tos.astro.sun()` 的派生状态；复用日光表盘，不自行读取位置 |
 | `moon` | `path` 指向 `tos.astro.moon()` 或其 `phase`；显示月相及照亮比例；`hemisphere` 为 `north/south` 或状态绑定，南半球水平镜像 |
 
@@ -641,7 +641,7 @@ image源app:包名只在OS取图标、解码、缓存，需要实际授予的sys
 - `start` 同步读缓存、立即渲染，再安排 1 秒后的首个请求。缓存保留原始摄氏数据，作为 JSON 文本写入 `tos.store`；C 编解码避免大数组逐字段跨 JNI 传输。支持早期对象形态缓存，损坏缓存丢弃。
 - 请求挂起不阻塞插件线程；单飞并合并重入；位置/接口变更使旧请求失效。默认 15 分钟刷新，失败按 1→2→5→15 分钟退避，保留并标注上次数据；ASLEEP 停止刷新，唤醒后按剩余有效期恢复。未校时不显示相对时间，默认 30 秒重试，可信时间恢复后下一分钟补拉。
 - `stale_after` 默认 180 分钟；断网、过期与换地点都有明确文案。重试时长、接口地址和关注阈值均来自 manifest 设置 schema。点击详情的更新时间或发送 `refresh` 指令可手动刷新。
-- 卡片显示 Open-Meteo.com，详情附 CC BY 4.0；[使用条款](https://open-meteo.com/en/terms)与[署名许可](https://open-meteo.com/en/licence)适用。免费接口供本项目的个人非商业用途。
+- 数据源可选（设置 `provider`）：Open-Meteo（默认，免 Key）、WeatherAPI.com、和风天气、MET Norway，见 `20-weather-handoff.md` 第 10 节。页面只在位置那一行的末尾写数据源的短名，完整署名（许可、官网、数据经单位换算与图标映射）在 `THIRD_PARTY_NOTICES.md`，即设备的“关于 / 许可”页；[Open-Meteo 使用条款](https://open-meteo.com/en/terms)与[署名许可](https://open-meteo.com/en/licence)适用。Open-Meteo 免费接口供本项目的个人非商业用途；商用要付费 Key（`openmeteo_key`，并把 `endpoint` 改成 `customer-api.open-meteo.com`）或换一个源。
 
 相关度与 mood 已发布为状态。自动相关度轮换及 mood 背景映射仍是 OS 后续能力，当前没有消费者；不把状态绑定声明当作已实现效果。第二页 `weather.sky` 和降雨提醒未实现，后者依赖 `tos.alert`。
 
@@ -751,6 +751,7 @@ OS 可为数字描述加入 `preview: "brightness"`（API 9），只用于注册
 
 `form`组件可选`nav: "nav"`（API9），值是状态路径，指向`{items:[{id,label,icon?}],current:id}`，最多32类，无样式参数。API10的 `icon` 只引用固定矢量词汇；分类图标全有或全无，以24dp和16dp文字间距显示，选中时用强调文字色，不改变行高。OS在可用宽度≥700dp时显示两栏，以`form.layout(wide)`报告断点、`form.navigate(id)`报告分类选择；不提供nav的旧表单保持单列。设置插件用选择替换当前分类，高级/插件页仍入栈；旋转保持当前分类及层级，RTL由OS镜像。
 
+- `remote?`（API 16）只用于 text：只能在 ThinkOS 伙伴里设置（密钥、接口主机之类，设备上用屏幕键盘输入一长串字符很难受）。设备上的这一行不弹键盘，只显示是否已设置（`secret` 显示“已设置 / 在伙伴里设置”，非 `secret` 显示原值，未设置时显示“在伙伴里设置”）。它和 `level` 一样是呈现规则，不是访问控制：值仍经设置存储校验，`tos.config` 照常读到，伙伴经 Link 写入，`secret` 只写不读（`49-companion-plan.md`）。
 - `warn?` 只用于 bool：有风险的开关打开后才显示一句。`placeholder?` 只用于 text：仅在编辑框 hint 显示，设置行不显示。内置插件和系统字段不使用 `help`；旧第三方的 `help?` 继续解析显示，兼容 API 1–8（ADR-044）
 - key：`[a-z][a-z0-9_]*`；每个插件最多 32 项。系统级 key 用点号表示分组，对应 `config` 里的嵌套对象（如 `theme.mode` ↔ `{"theme":{"mode":…}}`，与 `05-protocol.md` §3.2 一致）
 - 值不合法（超出范围、不在 `choices` 里、类型不符）一律拒绝写入并给出原因；系统级允许跨字段约束（如 `theme.night_below_lux < theme.night_above_lux`）
@@ -899,3 +900,24 @@ dir = "plugins/clock"            # 本地目录，保留原来的“放进目录
 ### API 12 · 列表行封面
 
 列表的 `item.image` 可绑定行数据中的图片地址。使用此字段的插件需要 API 12。
+
+### API 16 · 小时条与范围条
+
+天气详情页要同时回答“接下来几个小时怎么变”和“这几天的范围多宽”，以前靠一条 24 小时曲线，读起来不直观。API 16 补三样东西，把它换成苹果天气、谷歌天气那样的小时条加每天一行的范围条：
+
+- `strip`：固定的一排单元，**不滚动**，所以横向滑动仍然用来翻页。`items` 是状态数组路径，最多 12 格；`item` 的 `value` 必填，`title` / `icon` / `caption` / `label` 可选。`current` 为从 1 开始的格号，该格的文字加粗、标题用强调色。组件不可点击。两种 `style`：
+  - `stack`（默认）：上面 `title`（如小时），中间 `icon`，下面 `value`，再下面一行小字 `caption`。没有声明 `title` 或 `caption` 的 `item` 就没有那一行；声明了但某格是空的，则占位留空，各格对齐。每格等宽。
+  - `inline`：图标在左、数值在右，一行高，不显示 `title` 和 `caption`。用于图标比文字更好说明的读数（体感温度、湿度、风速）。每格宽度按内容比例分配，窄栏里最长的读数也不会被截断。
+  - `label` 是给读屏软件的名字，永远不显示：图标加数值的格子靠它读出“湿度83%”。没有 `label` 时读 `title`、`value`、`caption`。
+- `progress`（`style: bar`）加 `min` / `from` / `marker`：轨道是 `min`…`max`，填充从 `from` 到 `value`，`marker` 在轨道上点一个小圆点。三者都缺省时仍是原来的从零起的进度条。值缺失、不是数、`max` 不大于 `min`，只画空轨道，不画点。`from` 大于 `value` 时自动对调。轨道与端点的小圆点同宽留边，右到左语言整条镜像。在磁贴里，轨道是前景色的淡化色（约 30%），填充与圆点是前景色本身。
+- `list` 的 `item.range`：`from` / `to` / `min` / `max` 必填，另可有 `now`、`start`、`end`、`note`。有 `range` 的行是**单行**，52dp 高，从起点依次是：`title`（占固定一列，各行图标因此上下对齐）、`icon`（28dp）、`note`（图标后的一小段字，如降水概率）、`start` 文字、范围条（占满余下宽度）、`end` 文字。所有行共用同一个 `min`…`max`，条与条才能比。`subtitle`、`trailing`、`progress`、`image` 在这样的行上不显示；`subtitle` 仍由读屏软件读出（行的朗读文字是 `title`、`subtitle`、`start`、`end`）。配合列表的 `current`，当前行有底色，标题用强调色，这是“今天”那一行。
+
+`@hour` 是新的单独小时格式：24 小时制显示 `H`，12 小时制显示 `h`（不带“上午/下午”），随语言与小时制设置。
+
+新图标 `thermometer`、`droplet`、`wind`（Lucide，ISC，同其它图标）：体感温度、湿度、风速。它们和其它矢量图标一样可用于 `icon` 组件、`strip` 和表单分类图标。
+
+旧设备不认识这些字段：安装器与打包器按 API 16 检查，声明低于 16 的插件用到它们会被拒绝。设备端的 API 号以 `shared/schema/plugin/layouts.json` 的 `x-thinkos-api` 为准。
+
+设置字段 `remote`（text 专用，见 §11.2 的显示声明）也是 API 16：声明了它的插件需要 `api: 13`。
+
+> 版本号说明：`link/p0-probes` 分支另用 API 16–15 承载 Link 的功能。两条线合并时，要把本节的三项按合并顺序重新编号（`strip`、`progress` 范围、`list.range` 的 `x-thinkos-api` 取值与 `manifest.json` 的 `api` 枚举，以及天气插件的 `api`），不能直接并入。
